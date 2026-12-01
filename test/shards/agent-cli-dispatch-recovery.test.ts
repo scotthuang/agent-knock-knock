@@ -1271,16 +1271,22 @@ test("monitor supervision repairs only an exact legacy idle collateral stall whi
         ?.expected_terminal_token,
       "string"
     );
-    assert.deepEqual(beforeTerminal.blocking_turns, [{
+    assert.equal(beforeTerminal.blocking_turns.length, 1);
+    const { recovery_guidance: guidance, ...blockingTurn } = beforeTerminal.blocking_turns[0];
+    assert.match(guidance, /do not resend an unconfirmed task/i);
+    assert.match(guidance, /close only with explicit approval/i);
+    assert.deepEqual(blockingTurn, {
       session_id: firstState.session_id,
       turn_id: firstState.turn_id,
       status: "stalled",
+      submission_phase: "agent_accepted",
+      stalled_reason_code: "unclassified_stall_check_status",
       recovery_action: {
         tool: "agent_knock_knock_close",
         arguments: { turn_id: firstState.turn_id },
         requires_explicit_user_confirmation: true
       }
-    }]);
+    });
     assert.equal(
       JSON.parse(fs.readFileSync(firstStatePath, "utf8")).status,
       "stalled",
