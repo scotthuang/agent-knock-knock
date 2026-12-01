@@ -1,10 +1,10 @@
 {
   "name": "@scotthuang/agent-knock-knock",
-  "version": "0.16.24",
+  "version": "0.16.25",
   "repository": "scotthuang/agent-knock-knock",
-  "commit": "dbec7a97511ede1c042ae7e446f076688af03f24",
-  "asset": "scotthuang-agent-knock-knock-0.16.24.tgz",
-  "sha256": "b1fb4c7e14c02b53ffa5db42847fc616417bb9f390bdab5f0192dd74ad41bf8f",
-  "bytes": 4076872,
-  "changelog": "Watch a task started directly in Claude Code across background notifications. AKK follows the foreground task's causal history and can report best-effort activity for an exact terminal when the task cannot be proven."
+  "commit": "14dd2a6ce559ccd8a5044413a8f0a68ffa93e6fc",
+  "asset": "scotthuang-agent-knock-knock-0.16.25.tgz",
+  "sha256": "b0640e169be109332a4674f0ad5b811584b154789e08a3bd67d5e8a4bea2b8fe",
+  "bytes": 4083002,
+  "changelog": "AKK can recover acceptance of a managed Claude Code task after a temporary observation failure or a change into a workspace subdirectory. Permission and input reminders stay with the original task."
 }
