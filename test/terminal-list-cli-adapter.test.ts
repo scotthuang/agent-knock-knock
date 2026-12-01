@@ -15,6 +15,7 @@ import { conversationRoutedOptions, prepareConversationTerminalOptions, withConv
 import { createCodexTerminalAgentAdapter } from
   "../src/codex-terminal-agent-adapter.js";
 import { createConversation, type Conversation } from "../src/protocol.js";
+import { readNdjsonLog } from "../src/transcript.js";
 import { terminalBindingFrom } from "../src/managed-session.js";
 import {
   loadManagedSession,
@@ -866,6 +867,7 @@ test("list token falls back to one unmanaged send and replays by message id", as
     native_session_takeover: {
       terminal_bridge: true,
       terminal_bridge_message_id: "message-stalled-owner",
+      terminal_bridge_submission: { message_id: "message-stalled-owner", status: "enter_dispatched" },
       terminal_control: terminalControl
     },
     updated_at: stalledAt
@@ -1440,6 +1442,13 @@ test("list token falls back to one unmanaged send and replays by message id", as
   const released = loadState(stalledPaths.statePath);
   assert.equal(released.status, "closed");
   assert.equal(released.disposition, "user_abandoned_management");
+  const closeEvents = readNdjsonLog(stalledPaths.logPath).filter(event => event.event === "conversation_closed");
+  assert.equal(closeEvents.length, 1);
+  const [closeEvent] = closeEvents;
+  assert.equal(closeEvent.conversation_id, stalled.conversation_id);
+  assert.equal(closeEvent.terminal_input_sent, false);
+  assert.equal(closeEvent.terminal_input_dispatched, false);
+  assert.equal(closeEvent.historical_terminal_input_dispatched, true);
   for (const expected of releasableSessions) {
     const detached = loadManagedSession(storeDir, expected.sessionId);
     assert.equal(detached.status, "detached", expected.sessionId);

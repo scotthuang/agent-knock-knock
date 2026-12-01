@@ -57,6 +57,7 @@ import { cleanupDeferredForegroundUserClose } from
   "./deferred-foreground-user-close.js";
 import { terminalSubmissionPayload } from
   "./terminal-dispatch-execution.js";
+import { terminalCloseInputReceipt } from "./terminal-dispatch-receipt.js";
 import {
   createTerminalUserSendIntentRepository,
   TerminalUserSendIntentBoundaryConflictError,
@@ -508,7 +509,6 @@ function releaseTerminalManagementForExplicitSendUnderWriter(input: {
           );
         }
         try {
-          const terminalInputSent = durableTerminalInputDispatched(current);
           appendExplicitUserCloseEvent(paths.logPath, {
             ts: now,
             conversation_id: current.conversation_id,
@@ -516,8 +516,7 @@ function releaseTerminalManagementForExplicitSendUnderWriter(input: {
             status: "closed",
             reason: closed.close_reason as string,
             disposition: "user_abandoned_management",
-            terminal_input_sent: terminalInputSent,
-            terminal_input_dispatched: terminalInputSent,
+            ...terminalCloseInputReceipt(durableTerminalInputDispatched(current)),
             coding_agent_stopped: false,
             tmux_pane_closed: false
           });

@@ -584,6 +584,15 @@ export function terminalInputDispatchedForConversation(
   );
 }
 
+/** Releasing management sends no terminal input, even when an earlier Send did. */
+export function terminalCloseInputReceipt(historicalInputDispatched: boolean) {
+  return {
+    terminal_input_sent: false,
+    terminal_input_dispatched: false,
+    historical_terminal_input_dispatched: historicalInputDispatched
+  };
+}
+
 export function unresolvedTerminalBridgeSubmission(
   conversation: Conversation
 ): UnknownRecord | undefined {

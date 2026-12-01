@@ -57,7 +57,7 @@ export function claudeUserExplicitReadiness(
   };
   if (!knownClaudeComposerFooter(frame.trailing)) return {
     ready: false, reason: "footer_unrecognized",
-    message: "Claude main Composer is visible, but its footer contains an unknown or unsupported component. Return to the native main prompt; if it persists, report the footer layout. Task text was not sent."
+    message: "AKK cannot recognize this Claude footer layout; this is not evidence of terminal damage. Managed Send also requires physical Send authorization. Return to a recognized main prompt or report the footer layout. Task text was not sent."
   };
   // A contextual /clear notification is not foreground work or completion proof.
   // Remove only the nearest exact native hint; retain real spinners and unknown text.

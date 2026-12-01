@@ -52,6 +52,7 @@ import {
 } from
   "./terminal-dispatch-receipt.js";
 import {
+  isTemporaryClaudeObservationError,
   validateCodexRolloutAcceptanceAnchor,
   type CaptureCodexRolloutAcceptanceAnchorOptions,
   type CodexCandidateSetRolloutAcceptanceRequest,
@@ -1071,7 +1072,7 @@ export class TerminalDispatchExecutionService {
     request: TerminalAcceptancePollRequest
   ): Promise<TerminalDispatchAcceptance> {
     const deadline = this.#ports.clock.nowMs() + request.timeoutMs;
-    let observedTransientCodexDescriptorOverlap = false;
+    let observedTemporaryFailure = false;
     while (true) {
       try {
         const evidence = await this.detectAcceptance(request);
@@ -1080,18 +1081,19 @@ export class TerminalDispatchExecutionService {
         }
       } catch (error) {
         if (
-          !(error instanceof CodexTransientDuplicateOpenRootDescriptorsError)
+          !(error instanceof CodexTransientDuplicateOpenRootDescriptorsError) &&
+          !(request.executor === "claude" && isTemporaryClaudeObservationError(error))
         ) {
           return { outcome: "uncertain", reason: errorText(error) };
         }
-        observedTransientCodexDescriptorOverlap = true;
+        observedTemporaryFailure = true;
       }
       if (this.#ports.clock.nowMs() >= deadline) {
         break;
       }
       await this.#ports.clock.sleep(request.pollIntervalMs);
     }
-    if (observedTransientCodexDescriptorOverlap) {
+    if (observedTemporaryFailure) {
       return { outcome: "pending_acceptance" };
     }
     if (this.#syntheticAcceptanceOutcome === "not_accepted") {

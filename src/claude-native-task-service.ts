@@ -29,6 +29,16 @@ const digest = (value: unknown) => createHash("sha256").update(canonicalJson(val
 const active = (task: ClaudeNativeTaskRecord) => !backendObservationStopped(task) && ["watching", "awaiting_acceptance"].includes(task.status);
 const unresolved = (task: ClaudeNativeTaskRecord) => task.kind === "send" && !task.closed_at && !task.native_input_id &&
   ["reserved", "uncertain", "held"].includes(task.send_intent?.state ?? "");
+
+function anchoredWaitingFor(task: ClaudeNativeTaskRecord, snapshot: ClaudeNativeSnapshot, entry?: ClaudeNativeCatalogEntry): string | undefined {
+  if (!active(task) || task.observation_error || entry?.status !== "waiting") return undefined;
+  if (task.kind === "watch") {
+    const admission = claudeNativeWatchAdmission(entry, snapshot);
+    if (!admission.ready || admission.input.inputUuid !== task.native_input_id) return undefined;
+  } else if (snapshot.latestInputUuid !== task.native_input_id) return undefined;
+  return entry.waitingFor ?? "unknown";
+}
+
 export function claudeNativeTaskNeedsReconciliation(task: ClaudeNativeTaskRecord): boolean {
   return task.notifications.some(n => n.status === "leased") || !backendObservationStopped(task) &&
     (active(task) || task.notifications.some(n => ["ready", "retry_wait"].includes(n.status)));
@@ -234,8 +244,7 @@ export class ClaudeNativeTasks {
         } else if (error) task.observation_error = error;
         else if (snapshot) {
           this.apply(task, snapshot);
-          if (!snapshot.readError) this.setWaiting(task, active(task) && !task.observation_error && entry?.status === "waiting"
-            && snapshot.latestInputUuid === task.native_input_id ? entry.waitingFor ?? "unknown" : undefined);
+          if (!snapshot.readError) this.setWaiting(task, anchoredWaitingFor(task, snapshot, entry));
         }
         if (active(task) && Date.parse(task.deadline_at) <= this.now().getTime()) {
           task.status = "timed_out";

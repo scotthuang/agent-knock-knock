@@ -724,15 +724,25 @@ export function projectBlockingTurn(facts: {
   turnId: string;
   status: string;
   recoveryTurnId?: string;
+  submissionPhase?: string;
+  stalledReason?: string;
 }) {
   return {
     session_id: facts.sessionId,
     turn_id: facts.turnId,
     status: facts.status,
+    submission_phase: facts.submissionPhase ?? "unknown",
+    ...(facts.status === "stalled" ? { stalled_reason_code:
+      /claude_(?:reader_failed|reader_unavailable|acceptance_observation_unavailable|observation_temporarily_unavailable)/u.test(facts.stalledReason ?? "")
+        ? "claude_observation_unavailable"
+        : (facts.stalledReason ?? "").startsWith("claude_bound_process_missing:")
+          ? "claude_bound_process_missing"
+          : "unclassified_stall_check_status" } : {}),
     recovery_action: {
       tool: "agent_knock_knock_close",
       arguments: { turn_id: facts.recoveryTurnId ?? facts.turnId },
       requires_explicit_user_confirmation: true
-    }
+    },
+    recovery_guidance: "Check Status and the existing task first; do not resend an unconfirmed task. Close only with explicit approval to abandon management; it does not certify task completion."
   };
 }

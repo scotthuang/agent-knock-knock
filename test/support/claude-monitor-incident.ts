@@ -12,7 +12,7 @@ import type { ClaudeAgentRow } from "../../src/claude-terminal-agent-adapter.js"
 import type { TerminalControlRef } from "../../src/terminal-agent-adapter.js";
 
 /** Sanitized incident shape: an old background shell precedes this Turn's anchor. */
-export function claudeMonitorIncident(t: TestContext) {
+export function claudeMonitorIncident(t: TestContext, taskSubdirectory?: string) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "akk-monitor-incident-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, ".claude"), cwd = path.join(root, "workspace");
@@ -40,12 +40,16 @@ export function claudeMonitorIncident(t: TestContext) {
   const pending = [{ ...base(2, 1, "2026-11-10T09:18:43.170Z"), type: "user", promptId: id(20),
     message: { role: "user", content: text } }];
   const finished = [...pending,
-    { ...base(3, 2, "2026-11-10T09:20:00.171Z"), type: "assistant",
+    ...(taskSubdirectory ? [{ ...base(5, 2, "2026-11-10T09:19:00.000Z"), type: "user", isMeta: true,
+      message: { role: "user", content: "Internal continuation context" } }] : []),
+    { ...base(3, taskSubdirectory ? 5 : 2, "2026-11-10T09:20:00.171Z"), type: "assistant",
       message: { role: "assistant", id: id(30), stop_reason: "end_turn",
         content: [{ type: "text", text: "8003 and 8014 are listening. Old webpack shell remains alive. Foreground done." }] } },
     { ...base(4, 3, "2026-11-10T09:20:00.424Z"), type: "system", subtype: "turn_duration", durationMs: 77000 }];
-  const write = (complete: boolean) => fs.writeFileSync(file,
-    [old, ...(complete ? finished : pending)].map(r => JSON.stringify(r) + "\n").join(""), { mode: 0o600 });
+  const write = (complete: boolean, includePrompt = true) => fs.writeFileSync(file,
+    [old, ...(includePrompt ? (complete ? finished : pending).map(record => ({ ...record,
+      cwd: taskSubdirectory ? path.join(cwd, taskSubdirectory) : cwd })) : [])]
+      .map(r => JSON.stringify(r) + "\n").join(""), { mode: 0o600 });
   write(true);
   const takeover = { terminal_bridge: true, terminal_bridge_message_id: "message-1",
     terminal_bridge_last_activity_at: "2026-11-10T09:18:32.924Z",
@@ -67,7 +71,7 @@ export function claudeMonitorIncident(t: TestContext) {
     [control.target]: "Claude Code v2.1.295\nSautéed for 1m 17s · done 17:20 · 1 shell still running\n❯ \n  ? for shortcuts"
   } });
   const bridge = new TerminalAgentBridge({ registry: runtime.createAgentRegistry(), terminalProvider: provider });
-  return { row, selected, takeover, request, file, write, root,
+  return { row, selected, takeover, request, file, write, root, home,
     poll: () => bridge.monitorPoll({ agent: "claude", terminalControl: control,
       screenOptions: { runtime: { pid, sessionId, cwd } }, durableRequest: request }) };
 }

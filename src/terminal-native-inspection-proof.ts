@@ -285,13 +285,14 @@ export function exactClaudeComposerFrame(screen: string): {
 const STASH = /\s+(?:Draft restored\s*·\s*)?› stashed\s*$/u;
 const AUXILIARY = /^(?:(?:Draft restored\s*·\s*)?› stashed|[●○◐◉]\s+(?:low|medium|high|xhigh|max|ultracode)\s*·\s*\/effort)$/iu;
 const MODE = /^(?:[⏵⏴⏸]{1,2}\s+(?:manual mode|auto mode|accept edits|bypass permissions|plan mode|don't ask) on(?:\s+\(shift\+tab to cycle\))?|\? for shortcuts)$/u;
-const HINT = /^(?:\? for shortcuts|[1-9]\d* shells?|esc to interrupt|← for (?:agents|ag…)|(?:↓ to manage|\(↓ to manage\)))$/u;
+const HINT = /^(?:\? for shortcuts|shift\+tab to cycle|[1-9]\d* shells?|esc to interrupt|← for (?:agents|ag…)|(?:↓ to manage|\(↓ to manage\)))$/u;
 
 /** Closed native vocabulary; joining wrapped rows never licenses unknown text. */
 export function knownClaudeComposerFooter(lines: readonly string[]): boolean {
   // 2.1.303 right-aligns this native hint beside the mode footer. A separate
   // unknown notification row is not covered by this exact layout proof.
   const rows = lines.map(line => line.trim()
+    .replace(/\s{2,}(?:100|[1-9]?\d)% context used\s*$/u, "")
     .replace(/\s{2,}new task\? \/clear to save \d+(?:\.\d)?[kmbt]? tokens\s*$/u, ""))
     .filter(line => !AUXILIARY.test(line));
   if (rows.length === 0) return true;

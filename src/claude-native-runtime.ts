@@ -1,4 +1,5 @@
 import { claudeNativeWatchAdmission } from "./claude-native-watch-admission.js";
+import { assertClaudeProcessIdentity } from "./claude-identity-diagnostics.js";
 import path from "node:path";
 import fs from "node:fs";
 import { createClaudeNativeClient, type ClaudeNativeClient } from "./claude-native-client.js";
@@ -33,9 +34,7 @@ export async function assertClaudeOriginalProcess(identity: ClaudeNativeIdentity
     }
     throw new ClaudeNativeError("process_check_unavailable", "Could not verify the original Claude process");
   }
-  if (info.trim().replace(/\s+/gu, " ") !== `${process.getuid?.()} ${identity.processStart}`) {
-    throw new ClaudeNativeError("process_changed", "Original Claude process identity changed");
-  }
+  assertClaudeProcessIdentity(identity, info, process.getuid?.());
 }
 export function createClaudeNativeRuntime(options: ClaudeNativeRuntimeOptions) {
   const canonical = (dir: string) => { try { return fs.realpathSync(dir); } catch { return path.resolve(dir); } };

@@ -1,6 +1,7 @@
 import { parseClaudeNativeConversationId } from "./claude-native-identity.js";
 import { parseTerminalConversationId } from "./terminal-agent-adapter.js";
 import { recordValue } from "./value-guards.js";
+import { claudeIdentityMismatchDiagnostic, type ClaudeIdentityDifference } from "./claude-identity-diagnostics.js";
 
 type Row = Record<string, unknown>;
 const normalized = (value: unknown) => typeof value === "string" ? value.trim().replace(/\s+/gu, " ") : undefined;
@@ -27,6 +28,24 @@ export function exactClaudeTerminal(nativeId: string, terminal: Row): boolean {
       && terminal.native_agent_session_id === native.sessionId
       && (observation?.status ?? terminal.native_identity_state) === "resolved";
   } catch { return false; }
+}
+
+/** Called only after the unchanged exact identity fence rejects the selected terminal. */
+export function claudeTerminalIdentityDiagnostic(nativeId: string, terminal: Row): string {
+  const native = parseClaudeNativeConversationId(nativeId), differences: ClaudeIdentityDifference[] = [];
+  const birth = normalized(terminal._physical_agent_process_birth ?? terminal.native_agent_process_birth);
+  if (!claudeProcessBirthMatches(native.processStart, birth)) {
+    const time = birth && psTimestamp.test(birth) ? Date.parse(birth) : NaN;
+    const actual = Number.isFinite(time) ? new Date(time).toUTCString()
+      .replace(/^(\w+), (\d+) (\w+) (\d+) (.+) GMT$/u, "$1 $3 $2 $5 $4") : "unavailable";
+    differences.push({ field: "procStart", supplied: native.processStart, actual });
+  }
+  if (terminal.pid !== native.pid) differences.push({ field: "pid", supplied: native.pid, actual: String(terminal.pid ?? "unavailable") });
+  if (terminal.native_agent_session_id !== native.sessionId) differences.push({ field: "sessionId", supplied: native.sessionId,
+    actual: String(terminal.native_agent_session_id ?? "unavailable") });
+  const state = recordValue(terminal.native_agent_identity_observation)?.status ?? terminal.native_identity_state;
+  if (state !== "resolved") differences.push({ field: "identityState", supplied: "resolved", actual: String(state ?? "unavailable") });
+  return claudeIdentityMismatchDiagnostic(differences);
 }
 
 export function associateClaudeConversationRoutes(terminals: readonly Row[], nativeRows: readonly Row[]) {

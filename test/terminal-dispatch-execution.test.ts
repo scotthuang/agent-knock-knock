@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
+import { claudeTerminalObservationError } from "../src/claude-terminal-agent-observation.js";
 
 import {
   CodexTransientDuplicateOpenRootDescriptorsError,
@@ -901,6 +902,35 @@ test("Claude acceptance uses its typed detector and skips Codex ports", async ()
   });
   assert.deepEqual(result, { outcome: "agent_accepted", evidence: accepted });
   assert.deepEqual(trace, ["authority:monitor", "detect:claude:accepted"]);
+});
+
+test("Claude Send polls through a temporary reader failure and hands an ongoing outage to its monitor", async () => {
+  const accepted = evidence("claude_transcript");
+  const request = { executor: "claude" as const, conversation: conversation("claude"),
+    terminalControl: TERMINAL_CONTROL, timeoutMs: 20, pollIntervalMs: 10, scrollbackLines: 120 };
+  for (const scenario of ["recovers", "ongoing", "identity_changed"] as const) {
+    let attempts = 0;
+    const { service } = harness({
+      detectClaude() {
+        if (++attempts === 2 && scenario === "recovers") return accepted;
+        const code = scenario === "identity_changed" ? "claude_registry_process_changed" : "claude_reader_failed";
+        throw claudeTerminalObservationError({ rows: [], rejectedPids: [], errors: [code] });
+      },
+      // Even a visible draft cannot prove non-acceptance while the native reader is unavailable.
+      proveExactDraftStillPresent: async () => true
+    });
+    const result = await service.pollAcceptance(request);
+    if (scenario === "recovers") {
+      assert.deepEqual(result, { outcome: "agent_accepted", evidence: accepted });
+      assert.equal(attempts, 2);
+    } else if (scenario === "ongoing") {
+      assert.deepEqual(result, { outcome: "pending_acceptance" });
+      assert.equal(attempts, 3);
+    } else {
+      assert.equal(result.outcome, "uncertain");
+      assert.equal(attempts, 1);
+    }
+  }
 });
 
 test("native identity observations distinguish present, absent, and unavailable", async () => {

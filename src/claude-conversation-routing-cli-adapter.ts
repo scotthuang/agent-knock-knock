@@ -148,8 +148,8 @@ async function selectClaudeSendRoute(context: ClaudeRouteContext): Promise<Conve
   const terminals = await ports.terminals(options, native ? undefined : target);
   if (native) {
     const selection = claudeManagedSendRoute(target, terminals);
-    if (selection.kind === "blocked") throw claudeManagedSendRefusal(selection.reason,
-      terminals.filter(row => exactClaudeTerminal(target, row)));
+    if (selection.kind === "blocked") throw claudeManagedSendRefusal(
+      selection.reason, selection.verifiedTerminal, selection.identityDiagnostic);
     if (selection.kind === "managed") return managedTerminalChoice(selection.terminal);
     await runtime.inspect(parseClaudeNativeConversationId(target));
     return { route: "native", targetId: target };
@@ -163,15 +163,36 @@ async function selectClaudeSendRoute(context: ClaudeRouteContext): Promise<Conve
     return { route: "terminal", targetId: target };
   }
   const reason = claudeManagedTerminalSendBlockReason(exact[0]);
-  if (reason) throw claudeManagedSendRefusal(reason, exact);
+  if (reason) throw claudeManagedSendRefusal(reason, exact[0]);
   return managedTerminalChoice(exact[0]);
 }
 
-function claudeManagedSendRefusal(reason: string, terminals: readonly Record<string, unknown>[]): Error {
-  const readiness = terminals.length === 1 ? recordValue(terminals[0].managed_send_readiness) : undefined;
+function claudeManagedSendRefusal(reason: string, terminal?: Record<string, unknown>, identityDiagnostic?: string): Error {
+  const readiness = recordValue(terminal?.managed_send_readiness);
   const recovery = readiness?.ready === false && readiness.reason === reason ? nonBlankString(readiness.message) : undefined;
-  return new Error(`Claude managed Send blocked: ${reason}. ${recovery ??
-    "Refresh List and check Status for this window before retrying; no input was sent."}`);
+  const blocking = Array.isArray(terminal?.blocking_turns)
+    ? terminal.blocking_turns.map(value => {
+      const turn = recordValue(value);
+      return { turn_id: nonBlankString(turn?.turn_id), status: nonBlankString(turn?.status),
+        submission_phase: nonBlankString(turn?.submission_phase) ?? "unknown",
+        ...(nonBlankString(turn?.stalled_reason_code) ? { stalled_reason_code: turn!.stalled_reason_code } : {}),
+        recovery_action: { tool: "agent_knock_knock_close", arguments: { turn_id: nonBlankString(turn?.turn_id) },
+          requires_explicit_user_confirmation: true } };
+    }).filter(turn => turn.turn_id) : [];
+  const guidance = blocking.length > 0
+    ? `blocking_turns=${JSON.stringify(blocking)}. Check Status for the existing task; do not resend it. Close means abandoning management, not confirming successful completion, and requires explicit approval. No input was sent.`
+    : claudePhysicalSendDiagnostic(reason, terminal) ?? recovery ?? "Refresh List and check Status for this window before retrying; no input was sent.";
+  return Object.assign(new Error(`Claude managed Send blocked: ${reason}. ${identityDiagnostic ? `${identityDiagnostic} ` : ""}${guidance}`), { blocking_turns: blocking });
+}
+
+function claudePhysicalSendDiagnostic(reason: string, terminal?: Record<string, unknown>): string | undefined {
+  if (!["terminal_send_unavailable", "terminal_managed_send_unavailable"].includes(reason)) return undefined;
+  const physical = recordValue(terminal?.physical_send_readiness);
+  if (physical?.ready !== false || physical.reason !== "footer_unrecognized") return undefined;
+  return "physical_send_blocked_reason=footer_unrecognized: AKK does not support this footer layout; this is not evidence of terminal damage. " +
+    "Managed Send requires physical Send authorization, so it is blocked too. Refresh List after restoring a recognized layout. " +
+    "After manually checking the exact idle terminal and empty Composer, an external channel (for example herdr agent prompt) is an option; " +
+    "it does not provide AKK acceptance proof, callbacks, or deduplication. No input was sent.";
 }
 
 function managedTerminalChoice(terminal: Record<string, unknown>): ConversationRouteChoice {

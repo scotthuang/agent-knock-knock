@@ -611,6 +611,10 @@
       "owner": "agent-session-core"
     },
     {
+      "path": "src/claude-identity-diagnostics.ts",
+      "owner": "agent-session-core"
+    },
+    {
       "path": "src/claude-injected-paste-proof.ts",
       "owner": "terminal-dispatch-core"
     },

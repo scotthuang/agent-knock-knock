@@ -23,6 +23,7 @@ import {
 } from "./terminal-model-control-profile.js";
 import {
   claudeNativeInspectionTrailingIsFooter,
+  knownClaudeComposerFooter,
   CODEX_COMPOSER_FOOTER,
   CODEX_COMPOSER_MARKER,
   exactCodexReadyStyledComposerCapture,
@@ -974,7 +975,7 @@ function exactClaudeComposerCapture(
   // Share frame/footer proof with readiness; only the Composer body is compared
   // with the exact intended text, both before injection and before Enter.
   const frame = exactClaudeComposerFrame(screen);
-  if (!frame || !claudeNativeInspectionTrailingIsFooter(frame.trailing)) {
+  if (!frame || !knownClaudeComposerFooter(frame.trailing)) {
     return undefined;
   }
   const { lines, openIndex, closeIndex } = frame;
@@ -1076,7 +1077,7 @@ function claudeInjectedPastePlaceholderTrailingMatches(
     ...lines.slice(1).map((line) => line.trim())
   ];
   return footerRows.length === 0 ||
-    claudeNativeInspectionTrailingIsFooter(footerRows) ||
+    knownClaudeComposerFooter(footerRows) ||
     claudeInjectedPasteAuxiliaryFooterMatches(footerRows);
 }
 

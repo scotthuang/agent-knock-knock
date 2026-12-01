@@ -17,7 +17,8 @@ export type ClaudeTerminalRegistryObservation =
       startedAt: number; processStart: string; version: string }
   | { state: "absent" }
   | { state: "invalid"; reason: "invalid_identity" | "unsafe_metadata" | "invalid_registry"
-      | "conflicting_rows" | "registry_mismatch" | "process_changed" | "registry_unavailable" };
+      | "conflicting_rows" | "registry_mismatch" | "process_changed" | "registry_unavailable"
+      | "sample_changed" | "process_observation_unavailable" };
 
 export type ClaudeTerminalWindowObservation =
   | { state: "verified"; role: "background_view" | "ordinary" }
@@ -60,13 +61,20 @@ function readRegistry(configDir: string, pid: number): Record<string, unknown> {
   catch { throw new RegistryError("registry_unavailable"); }
   try {
     const opened = fstatSync(fd); owned(opened, "file");
-    if (opened.dev !== before.dev || opened.ino !== before.ino || opened.size > MAX_REGISTRY_BYTES) {
-      throw new RegistryError("unsafe_metadata");
-    }
+    if (opened.size > MAX_REGISTRY_BYTES) throw new RegistryError("invalid_registry");
+    if (opened.dev !== before.dev || opened.ino !== before.ino) throw new RegistryError("sample_changed");
     const bytes = Buffer.alloc(MAX_REGISTRY_BYTES + 1), count = readSync(fd, bytes, 0, bytes.length, 0);
-    const after = fstatSync(fd);
-    if (count > MAX_REGISTRY_BYTES || count !== after.size || before.size !== after.size
-      || before.mtimeMs !== after.mtimeMs) throw new RegistryError("invalid_registry");
+    // Recheck the path as well as the bytes. Claude can atomically replace the file while our fd still reads the old one.
+    let after: Stats;
+    try { after = lstatSync(file); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new RegistryError("sample_changed");
+      throw error;
+    }
+    owned(after, "file");
+    if (count > MAX_REGISTRY_BYTES || after.size > MAX_REGISTRY_BYTES) throw new RegistryError("invalid_registry");
+    if (after.dev !== opened.dev || after.ino !== opened.ino || count !== after.size ||
+        before.size !== after.size || before.mtimeMs !== after.mtimeMs) throw new RegistryError("sample_changed");
     const parsed: unknown = JSON.parse(bytes.subarray(0, count).toString("utf8"));
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new RegistryError("invalid_registry");
     return parsed as Record<string, unknown>;
@@ -109,9 +117,9 @@ function assertCurrentProcess(identity: Pick<VerifiedObservation, "pid" | "proce
     encoding: "utf8", timeout: 2000, maxBuffer: 4096, env: { ...process.env, LC_ALL: "C", TZ: "UTC" }
   });
   const processInfo = result.stdout?.trim().replace(/\s+/gu, " ");
-  if (result.error || result.status !== 0 || processInfo !== `${process.getuid?.()} ${identity.processStart}`) {
-    throw new RegistryError("process_changed");
-  }
+  if (!result.error && result.status === 1 && !processInfo && !result.stderr?.trim()) throw new RegistryError("process_changed");
+  if (result.error || result.status !== 0 || !processInfo) throw new RegistryError("process_observation_unavailable");
+  if (processInfo !== `${process.getuid?.()} ${identity.processStart}`) throw new RegistryError("process_changed");
 }
 
 function verifiedWindowRole(registry: Record<string, unknown>, pid: number, cwd: string): "background_view" | "ordinary" {

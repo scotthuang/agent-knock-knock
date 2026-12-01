@@ -620,3 +620,26 @@ for (const version of ["0.162.1", "0.164.0", "0.165.0", "0.166.0", "0.167.0", "0
   assert.equal(exactCodexFullscreenSlashComposerCapture(popup.replace("\x1b[1;7m", "\x1b[1m"),
     "/status", rows, true, version), undefined);
 });
+
+
+test("Claude context percentage footer is shared by readiness and exact submission proof", () => {
+  const mode = "  ⏵⏵ bypass permissions on (shift+tab to cycle)";
+  const frame = (footer: string, composer = "❯") => ["────────────────────────", composer,
+    "────────────────────────", footer].join("\n");
+  for (const percentage of ["", "97", "99", "100"]) {
+    const footer = mode + (percentage ? `                          ${percentage}% context used` : "");
+    const screen = frame(footer);
+    assert.equal(claudeUserExplicitReadiness(screen).ready, true, percentage);
+    assert.ok(exactTerminalComposerCapture("claude", screen, ""), percentage);
+    const draft = frame(footer, "❯ first line\n  second line");
+    assert.equal(claudeUserExplicitReadiness(draft).reason, "composer_not_empty");
+    assert.ok(exactTerminalComposerCapture("claude", draft, "first line\nsecond line"));
+    assert.equal(exactTerminalComposerCapture("claude", draft, ""), undefined);
+  }
+  for (const footer of [mode + "  101% context used", mode + "  97% context used unknown", mode + "\n97% context used",
+    mode + "  97% context left", mode + "  97% context used\nSelect an option"]) {
+    assert.equal(claudeUserExplicitReadiness(frame(footer)).ready, false);
+    assert.equal(exactTerminalComposerCapture("claude", frame(footer), ""), undefined);
+  }
+  assert.equal(claudeUserExplicitReadiness("✻ Working…\n" + frame(mode + "  97% context used")).reason, "foreground_running");
+});

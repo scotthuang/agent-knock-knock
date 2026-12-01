@@ -6,6 +6,13 @@ import type {
 } from "./agent-session-provider.js";
 import { isRecord, type UnknownRecord } from "./value-guards.js";
 
+export const CLAUDE_OBSERVATION_TEMPORARILY_UNAVAILABLE = "claude_observation_temporarily_unavailable";
+
+/** A failed observation carries no evidence about the bound Claude process or its task. */
+export function isTemporaryClaudeObservationError(error: unknown): boolean {
+  return isRecord(error) && error.code === CLAUDE_OBSERVATION_TEMPORARILY_UNAVAILABLE;
+}
+
 export interface CodexRolloutIdentity {
   fd: string;
   device: string;

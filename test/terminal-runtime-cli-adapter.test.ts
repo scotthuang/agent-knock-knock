@@ -357,7 +357,11 @@ test("Claude observation uses the exact command and keeps fail-closed errors", a
     assert.deepEqual(runtime().loadClaudeAgentRows(), []);
     assert.throws(
       () => runtime().loadClaudeAgentRows({ required: true }),
-      /Claude agent session observation failed/u
+      error => {
+        assert.match(String(error), /Claude agent session observation failed/u);
+        assert.equal((error as { code: string }).code, "claude_observation_temporarily_unavailable");
+        return true;
+      }
     );
   });
   assert.deepEqual(logged.filter((event) => event === "claude_agents_list_failed"),

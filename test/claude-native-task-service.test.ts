@@ -1,3 +1,4 @@
+import { assertClaudeProcessIdentity } from "../src/claude-identity-diagnostics.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -388,6 +389,46 @@ test("watching an existing waiting task notifies immediately and retires callbac
   assert.equal(h.repository.list().length, 1); assert.equal(h.state.sends, 0);
 });
 
+test("Watch retries an interaction for the verified root across mid-turn input and retires it when the root changes", async t => {
+  const h = harness(t);
+  const root = { ...selected(uuid(900)), origin: "human" as const };
+  h.state.entry.status = "working";
+  h.state.selected = root;
+  let currentRoot = root;
+  h.deps.observe = async () => {
+    const snapshot = h.snapshot();
+    return { ...snapshot, currentTask: { input: currentRoot, progress: snapshot.progress } };
+  };
+  const watched = await h.service.watch({ ...input, callbackRoute: route });
+  h.state.latest = uuid(901); // An absorbed input has its own receipt but no independent task.
+  h.state.entry.status = "waiting";
+  h.state.entry.waitingFor = "permission prompt";
+  h.state.outcomes.push({ disposition: "retryable_failure", error_code: "temporarily_unavailable" });
+  const waiting = await h.service.reconcile(watched.id);
+  assert.equal(waiting.waiting_for, "permission prompt");
+  assert.equal(waiting.notifications[0].status, "retry_wait");
+  assert.equal(waiting.notifications[0].envelope.event.metadata?.native_input_id, root.inputUuid);
+
+  const restarted = createClaudeNativeTaskService(h.deps);
+  h.state.now += 5001;
+  const delivered = await restarted.reconcile(watched.id);
+  await restarted.reconcile(watched.id);
+  assert.equal(delivered.notifications[0].status, "accepted");
+  assert.deepEqual(h.state.deliveries.map(d => d.envelope.event.id), [waiting.waiting_notification_id, waiting.waiting_notification_id]);
+
+  h.state.entry.waitingFor = "input needed";
+  h.state.outcomes.push({ disposition: "retryable_failure", error_code: "temporarily_unavailable" });
+  const pending = await restarted.reconcile(watched.id);
+  assert.equal(pending.notifications[1].status, "retry_wait");
+  currentRoot = { ...root, inputUuid: uuid(902) };
+  h.state.latest = currentRoot.inputUuid;
+  h.state.now += 5001;
+  const superseded = await restarted.reconcile(watched.id);
+  assert.equal(superseded.waiting_for, undefined);
+  assert.deepEqual(superseded.notifications[1].outcome, { disposition: "permanent_failure", error_code: "claude_native_callback_stale" });
+  assert.equal(h.state.deliveries.length, 3, "the new root's wait cannot wake the old Watch");
+});
+
 test("original process exit wins over a completed-looking resumed transcript", async t => {
   const h = harness(t), sent = await h.service.send({ ...input, callbackRoute: route });
   h.state.selected!.state = "completed"; h.state.selected!.responseText = "Must not attribute a resumed answer";
@@ -541,4 +582,42 @@ test("a configured symlink home admits the canonical identity returned by native
     const result = await runtime.catalog.discover();
     assert.equal((await runtime.inspect(result.sessions[0])).nativeId, discovered.nativeId); assert.equal(inspected, 1);
   } finally { await runtime.close(); }
+});
+
+
+test("runtime Watch and native inspection explain a wrong procStart before reading any task", async t => {
+  const h = harness(t), actual = "Mon Feb 16 01:23:45 2026", supplied = "Mon Feb 16 03:23:45 2026";
+  let reads = 0, sends = 0;
+  const runtime = createClaudeNativeRuntime({ storeDir: h.dir, claudeConfigDirs: [target.configDir],
+    processCheck: async identity => assertClaudeProcessIdentity(identity, ` 501   ${actual}\n`, 501),
+    client: { discover: async () => ({ sessions: [entry], errors: [] }), inspect: async () => { reads++; return entry; },
+      send: async () => { sends++; return { dispatchState: "written" }; }, close: () => {} } });
+  try {
+    for (const inspect of [runtime.watchReadiness, runtime.inspect]) {
+      await assert.rejects(inspect({ ...target, processStart: supplied }), error => {
+        assert.ok(error instanceof ClaudeNativeError); assert.equal(error.code, "process_changed");
+        for (const text of ["Original Claude process identity changed", "procStart", supplied, actual,
+          "UTC", "Refresh List", "conversation_id", "verbatim"]) assert.ok(error.message.includes(text), error.message);
+        return true;
+      });
+    }
+    assert.equal(reads, 0); assert.equal(sends, 0); assert.deepEqual(runtime.tasks.list(), []);
+    await runtime.inspect({ ...target, processStart: actual });
+    assert.equal(reads, 1); assert.equal(sends, 0);
+  } finally { await runtime.close(); }
+});
+
+test("process diagnostics preserve UID and malformed-output rejection without exposing raw command output", () => {
+  const actual = "Mon Feb 16 01:23:45 2026", identity = { ...target, processStart: actual };
+  assert.doesNotThrow(() => assertClaudeProcessIdentity(identity, `  501   ${actual}\n`, 501));
+  assert.throws(() => assertClaudeProcessIdentity(identity, `502 ${actual}`, 501), error => {
+    assert.ok(error instanceof ClaudeNativeError); assert.equal(error.code, "process_changed");
+    assert.match(error.message, /uid mismatch: supplied="501" != actual="502"/u);
+    assert.doesNotMatch(error.message, /procStart mismatch/u); return true;
+  });
+  assert.throws(() => assertClaudeProcessIdentity(identity, "/private/fixture/secret raw output", 501), error => {
+    assert.ok(error instanceof ClaudeNativeError); assert.equal(error.code, "process_changed");
+    assert.match(error.message, /processIdentity mismatch/u);
+    assert.doesNotMatch(error.message, /private|secret|raw output/u); return true;
+  });
 });

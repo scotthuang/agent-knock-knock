@@ -1,4 +1,5 @@
-import { deliverDetectorNotification } from "./terminal-monitor-diagnostic-notification.js";
+import { deliverDetectorNotification, persistDetectorDiagnostic } from "./terminal-monitor-diagnostic-notification.js";
+import { isTemporaryClaudeObservationError } from "./terminal-submission-facts.js";
 import { continuesClaudeCompletionObservation, statusWithCompletionDeadline } from "./terminal-monitor-continuation-policy.js";
 import {
   executorForConversation,
@@ -803,6 +804,7 @@ async function reconcileDispatchedSubmission({
     dispatcherPid > 1 &&
     ports.authority.isProcessAlive(dispatcherPid)
   ) {
+    reportPendingClaudeAcceptance({ state, configuration, ports, terminalControl, currentMessageId }, submission);
     ports.runtime.sleep(configuration.pollIntervalMs);
     return "continue";
   }
@@ -821,6 +823,7 @@ async function reconcileDispatchedSubmission({
     });
     return "finished";
   }
+  let temporaryObservationFailure = false;
   const result = await ports.authority.reconcileAcceptance({
     conversation: state.conversation,
     terminalControl,
@@ -843,6 +846,10 @@ async function reconcileDispatchedSubmission({
       if (ports.authority.storeOperationTimeout(error)) {
         throw error;
       }
+      if (state.executor.kind === "claude" && isTemporaryClaudeObservationError(error)) {
+        temporaryObservationFailure = true;
+        return "continue";
+      }
       const reason = error instanceof Error ? error.message : String(error);
       state.conversation = ports.authority.markAcceptanceUncertain({
         conversation: state.conversation,
@@ -858,11 +865,29 @@ async function reconcileDispatchedSubmission({
       return "finished";
     }
   });
+  if (temporaryObservationFailure) {
+    // Reconciliation has released its terminal lock before outbox delivery.
+    persistDetectorDiagnostic({ state, configuration, ports, terminalControl, currentMessageId,
+      takeover: takeoverFor(state.conversation),
+      limitation: "claude_acceptance_observation_unavailable: Claude reader observation failed temporarily; this is not evidence that the bound process exited; monitoring continues; do not resend" });
+    ports.runtime.sleep(configuration.pollIntervalMs);
+    return "continue";
+  }
   if (result === "pending") {
+    reportPendingClaudeAcceptance({ state, configuration, ports, terminalControl, currentMessageId }, submission);
     ports.runtime.sleep(configuration.pollIntervalMs);
     return "continue";
   }
   return result;
+}
+
+/** An Enter receipt is not acceptance. Notify after one minute, retaining observation and ownership. */
+function reportPendingClaudeAcceptance(input: SubmissionPhaseInput, submission: JsonRecord): void {
+  if (input.state.executor.kind !== "claude" || submission.status !== "enter_dispatched") return;
+  const enteredAtMs = validTerminalMonitorTimestampMs(submission.enter_dispatched_at) ?? input.state.taskStartedAtMs;
+  if (input.ports.runtime.nowMs() - enteredAtMs < 60_000) return;
+  persistDetectorDiagnostic({ ...input, takeover: takeoverFor(input.state.conversation),
+    limitation: "claude_acceptance_confirmation_pending: text and Enter were dispatched, but native acceptance remains unverified; monitoring continues; do not resend" });
 }
 
 async function recoverPreparedSubmission({
@@ -1059,7 +1084,8 @@ async function handleObservedPoll(
       input.ports.runtime.nowMs(), input.state, input.configuration)
     : input.poll.status;
   const sampledStatus = { ...input, terminalStatus };
-  const diagnostic = persistDetectorDiagnostic(sampledStatus);
+  const diagnostic = persistDetectorDiagnostic({ ...sampledStatus,
+    limitation: stringValue(terminalStatus.capability_limitation) });
   if (!diagnostic.proceed) {
     return "continue";
   }
@@ -1446,68 +1472,6 @@ function retireAbsentAsyncQuestion(input: SampledPollInput): void {
 
 
 
-function persistDetectorDiagnostic(input: SampledPollInput): {
-  proceed: boolean;
-  takeover?: JsonRecord;
-} {
-  const {
-    state,
-    configuration,
-    ports,
-    terminalControl,
-    currentMessageId,
-    terminalStatus
-  } = input;
-  const limitation = stringValue(terminalStatus.capability_limitation);
-  const fingerprint = limitation
-    ? terminalMonitorActivityFingerprint(limitation)
-    : undefined;
-  const changed = limitation
-    ? fingerprint !== state.persistedDetectorDiagnosticFingerprint ||
-      state.persistedDetectorDiagnosticStatus !== "limited" ||
-      (!recordValue(input.takeover?.terminal_bridge_detector_diagnostic)?.notification_message_id &&
-       recordValue(input.takeover?.terminal_bridge_detector_diagnostic)?.notification_duplicate !== true)
-    : state.persistedDetectorDiagnosticStatus === "limited";
-  if (!changed) {
-    return { proceed: true, takeover: input.takeover };
-  }
-  try {
-    const persisted = ports.state.persistDetectorDiagnostic({
-      expectedConversationId: state.conversation.conversation_id,
-      expectedMessageId: currentMessageId,
-      limitation,
-      fingerprint
-    });
-    if (persisted.diagnostic) {
-      state.conversation = persisted.conversation;
-      if (persisted.prepared) {
-        state.conversation = deliverDetectorNotification(persisted.prepared, ports);
-      }
-      const takeover = takeoverFor(state.conversation);
-      state.persistedDetectorDiagnosticFingerprint = stringValue(
-        persisted.diagnostic.fingerprint
-      );
-      state.persistedDetectorDiagnosticStatus = stringValue(
-        persisted.diagnostic.status
-      );
-      return { proceed: true, takeover };
-    }
-    return { proceed: true, takeover: input.takeover };
-  } catch (error) {
-    const lockTimeout = ports.authority.storeLeaseTimeout(error);
-    if (!lockTimeout) {
-      throw error;
-    }
-    ports.runtime.log("warn", "terminal_bridge_detector_diagnostic_deferred", {
-      conversation_id: state.conversation.conversation_id,
-      terminal_target: terminalControl.target,
-      error_code: lockTimeout.code,
-      lock_kind: lockTimeout.lockKind
-    });
-    ports.runtime.sleep(Math.max(250, configuration.pollIntervalMs));
-    return { proceed: false, takeover: input.takeover };
-  }
-}
 
 function handleApprovalObservation(
   input: SampledPollInput

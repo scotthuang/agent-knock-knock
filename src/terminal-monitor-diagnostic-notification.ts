@@ -1,3 +1,4 @@
+import { terminalMonitorActivityFingerprint } from "./terminal-monitor-decision-policy.js";
 import { createMessage, executorForConversation, isWaitingForAgentStatus,
   turnIdForConversation, type Conversation } from "./protocol.js";
 import { callbackExpectedForConversation } from "./callback-route-authority.js";
@@ -20,13 +21,19 @@ export function prepareDetectorNotification(input: {
       diagnostic.notification_duplicate === true ||
       !isWaitingForAgentStatus(conversation.status) || !callbackExpectedForConversation(conversation) ||
       ["pending", "failed"].includes(String(delivery?.status))) return { conversation, diagnostic };
+  const observationUnavailable = nonBlankString(diagnostic.detail)?.startsWith("claude_acceptance_observation_unavailable:") === true;
+  const acceptancePending = observationUnavailable || nonBlankString(diagnostic.detail)?.startsWith("claude_acceptance_confirmation_pending:") === true;
   const message = createMessage({
     conversation, from: executorForConversation(conversation).actor, to: "openclaw",
     type: "error", requiresResponse: false,
-    body: `AKK cannot currently confirm the result of Turn ${turnIdForConversation(conversation)}. ` +
+    body: (acceptancePending
+      ? `AKK dispatched the task text and Enter for Turn ${turnIdForConversation(conversation)}, but cannot yet confirm Claude accepted it. `
+      : `AKK cannot currently confirm the result of Turn ${turnIdForConversation(conversation)}. `) +
+      (observationUnavailable ? "Claude observation is temporarily unavailable; this is not evidence that the process exited. " : "") +
       "The task may still be running or may already have finished. Monitoring continues; " +
       "AKK will send the final result when it can verify it. Do not resend the task just because this notice arrived.",
-    metadata: { source: "terminal_bridge", reason: "completion_detection_unavailable" }
+    metadata: { source: "terminal_bridge", reason: observationUnavailable ? "acceptance_observation_unavailable" : acceptancePending
+      ? "acceptance_confirmation_pending" : "completion_detection_unavailable" }
   });
   const notified = { ...diagnostic, notification_message_id: message.id };
   const next = { ...conversation, native_session_takeover: {
@@ -100,4 +107,81 @@ export function deliverDetectorNotification(prepared: PreparedCallback, ports: {
     });
   }
   return ports.state.load();
+}
+
+
+export function persistDetectorDiagnostic(input: {
+  state: { conversation: Conversation; persistedDetectorDiagnosticFingerprint?: string; persistedDetectorDiagnosticStatus?: string };
+  configuration: { pollIntervalMs: number };
+  terminalControl: { target: string };
+  currentMessageId?: string;
+  takeover?: Record<string, unknown>;
+  limitation?: string;
+  ports: Parameters<typeof deliverDetectorNotification>[1] & {
+    state: { persistDetectorDiagnostic(input: {
+      expectedConversationId: string; expectedMessageId?: string; limitation?: string; fingerprint?: string;
+    }): { conversation: Conversation; diagnostic?: Record<string, unknown>; prepared?: PreparedCallback } };
+    authority: { storeLeaseTimeout(error: unknown): { code: string; lockKind: string } | undefined };
+    runtime: { sleep(ms: number): void };
+  };
+}): {
+  proceed: boolean;
+  takeover?: Record<string, unknown>;
+} {
+  const {
+    state,
+    configuration,
+    ports,
+    terminalControl,
+    currentMessageId,
+    limitation
+  } = input;
+  const fingerprint = limitation
+    ? terminalMonitorActivityFingerprint(limitation)
+    : undefined;
+  const changed = limitation
+    ? fingerprint !== state.persistedDetectorDiagnosticFingerprint ||
+      state.persistedDetectorDiagnosticStatus !== "limited" ||
+      (!recordValue(input.takeover?.terminal_bridge_detector_diagnostic)?.notification_message_id &&
+       recordValue(input.takeover?.terminal_bridge_detector_diagnostic)?.notification_duplicate !== true)
+    : state.persistedDetectorDiagnosticStatus === "limited";
+  if (!changed) {
+    return { proceed: true, takeover: input.takeover };
+  }
+  try {
+    const persisted = ports.state.persistDetectorDiagnostic({
+      expectedConversationId: state.conversation.conversation_id,
+      expectedMessageId: currentMessageId,
+      limitation,
+      fingerprint
+    });
+    if (persisted.diagnostic) {
+      state.conversation = persisted.conversation;
+      if (persisted.prepared) {
+        state.conversation = deliverDetectorNotification(persisted.prepared, ports);
+      }
+      const takeover = recordValue(state.conversation.native_session_takeover);
+      state.persistedDetectorDiagnosticFingerprint = nonBlankString(
+        persisted.diagnostic.fingerprint
+      );
+      state.persistedDetectorDiagnosticStatus = nonBlankString(
+        persisted.diagnostic.status
+      );
+      return { proceed: true, takeover };
+    }
+    return { proceed: true, takeover: input.takeover };
+  } catch (error) {
+    const lockTimeout = ports.authority.storeLeaseTimeout(error);
+    if (!lockTimeout) {
+      throw error;
+    }
+    ports.runtime.log("warn", "terminal_bridge_detector_diagnostic_deferred", {
+      conversation_id: state.conversation.conversation_id,
+      terminal_target: terminalControl.target,
+      error_code: lockTimeout.code,
+      lock_kind: lockTimeout.lockKind
+    });
+    ports.runtime.sleep(Math.max(250, configuration.pollIntervalMs));
+    return { proceed: false, takeover: input.takeover };
+  }
 }

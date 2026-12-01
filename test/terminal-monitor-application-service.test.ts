@@ -1,5 +1,6 @@
 import test from "node:test";
 import { claudeMonitorIncident } from "./support/claude-monitor-incident.js";
+import { claudeTerminalObservationError } from "../src/claude-terminal-agent-observation.js";
 import assert from "node:assert/strict";
 import { callbackRouteFingerprintForConversation } from
   "../src/callback-route-authority.js";
@@ -43,6 +44,9 @@ import { reconcileTerminalMonitorStateCandidate } from
   "../src/terminal-monitor-state-reconciliation-service.js";
 import { isRecord } from "../src/value-guards.js";
 import { retireAbsentAsyncQuestionInSnapshot } from "../src/terminal-monitor-interaction-store.js";
+import { detectClaudeTranscriptAcceptance } from "../src/claude-local-transcript-provider.js";
+import { TerminalAcceptanceApplicationService } from "../src/terminal-acceptance-application-service.js";
+import { detectorDiagnostic } from "../src/terminal-monitor-diagnostic-notification.js";
 
 const CONTROL: TerminalControlRef = {
   kind: "tmux",
@@ -2723,6 +2727,92 @@ test("dispatch fencing is presented before the poll terminal lock releases", asy
 });
 
 
+for (const { taskDirectory, readerFailure } of [
+  ...["projects/example/apps/editor", "clients/mobile", "apps/editor"].map(taskDirectory => ({ taskDirectory, readerFailure: false })),
+  { taskDirectory: "clients/mobile", readerFailure: true }
+]) {
+  test(`managed acceptance deadline and recovery deliver foreground result after cd to ${taskDirectory}${readerFailure ? " with reader outage" : ""}`, async t => {
+    const incident = claudeMonitorIncident(t, taskDirectory);
+    let owner = conversation(incident.takeover);
+    owner.executor = { ...owner.executor, kind: "claude", display_name: "Claude" };
+    const enteredAt = Date.parse("2026-11-10T09:18:43.170Z");
+    let now = enteredAt, sleeps = 0, acceptanceCount = 0, finalCount = 0, notices = 0;
+    owner.native_session_takeover = { ...incident.takeover, terminal_bridge_submission: {
+      message_id: "message-1", status: "enter_dispatched", enter_dispatched_at: new Date(enteredAt).toISOString()
+    } };
+    const trace: string[] = [], ports = fakePorts(trace, owner);
+    incident.write(readerFailure, readerFailure);
+    let readerAttempts = 0;
+    ports.state.load = () => owner;
+    ports.runtime.now = () => new Date(now); ports.runtime.nowMs = () => now;
+    ports.runtime.sleep = () => {
+      assert.ok(++sleeps <= 6, "acceptance must recover instead of looping forever");
+      now += 30_000;
+      if (sleeps === 4) incident.write(true);
+    };
+    const acceptance = new TerminalAcceptanceApplicationService<Conversation>({
+      clock: { nowMs: () => now },
+      binding: { recover: async turn => ({ turn, state: "not_applicable" }) },
+      acceptance: { detect: async () => {
+        if (readerFailure && ++readerAttempts <= 2) {
+          const code = readerAttempts === 1 ? "claude_registry_sample_changed" : "claude_registry_process_observation_unavailable";
+          throw claudeTerminalObservationError({ rows: [], rejectedPids: [], errors: [code] });
+        }
+        return detectClaudeTranscriptAcceptance(incident.request, { claudeHome: incident.home, agentRows: [incident.row] });
+      } },
+      terminal: { proveExactDraftStillPresent: async () => false },
+      repository: { commit: async input => {
+        assert.equal(input.resolution.outcome, "agent_accepted");
+        acceptanceCount++;
+        owner = { ...owner, native_session_takeover: { ...(isRecord(owner.native_session_takeover) ? owner.native_session_takeover : {}),
+          terminal_bridge_submission: { message_id: "message-1", status: "agent_accepted" } } };
+        return owner;
+      } }
+    });
+    ports.authority.reconcileAcceptance = async input => {
+      try {
+        const result = await acceptance.reconcile({ executor: "claude", turn: owner,
+          project: () => ({ turnStatus: owner.status, messageId: "message-1", submissionStatus: "enter_dispatched",
+            requestText: incident.request.requestText, enterDispatchedAtMs: enteredAt }) });
+        return input.apply(result.outcome === "pending" ? result : { outcome: result.outcome, conversation: result.turn });
+      } catch (error) { return input.recover(error); }
+    };
+    const diagnostics: string[] = [];
+    ports.state.persistDetectorDiagnostic = input => {
+      const existing = (isRecord(owner.native_session_takeover) ? owner.native_session_takeover.terminal_bridge_detector_diagnostic : undefined) as Record<string, unknown> | undefined;
+      const diagnostic = detectorDiagnostic(input, existing, new Date(now).toISOString());
+      assert.ok(diagnostic);
+      diagnostics.push(String(diagnostic.status));
+      if (input.limitation) {
+        assert.ok(readerFailure || now - enteredAt >= 60_000, "do not alarm during ordinary acceptance latency");
+        assert.match(input.limitation, readerFailure ? /claude_acceptance_observation_unavailable/u : /claude_acceptance_confirmation_pending/u);
+        diagnostic.notification_message_id = "notice-1";
+      }
+      owner = { ...owner, native_session_takeover: { ...(isRecord(owner.native_session_takeover) ? owner.native_session_takeover : {}),
+        terminal_bridge_detector_diagnostic: diagnostic } };
+      return { conversation: owner, diagnostic, ...(input.limitation ? { prepared: {
+        ...fakePrepared(owner), message: { ...fakePrepared(owner).message, id: "notice-1" }
+      } } : {}) };
+    };
+    ports.authority.poll = async () => {
+      assert.equal(acceptanceCount, 1, "completion cannot bypass native acceptance");
+      return { kind: "observed", poll: await incident.poll() };
+    };
+    ports.callbacks.run = prepared => {
+      if (prepared.message.id === "notice-1") { notices++; throw new Error("controller offline; durable outbox retains notice"); }
+      finalCount++;
+      assert.match(prepared.message.body, /done/u);
+      return callbackResult(owner);
+    };
+    await runTerminalMonitor({ initialConversation: owner, expectedTerminalMessageId: "message-1",
+      configuration: () => CONFIGURATION, lifecycle: { startedRecorded: true }, ports });
+    assert.deepEqual(diagnostics, ["limited", "recovered"]);
+    assert.equal(notices, 1, "repeated pending polls must not duplicate the advisory");
+    assert.equal(finalCount, 1);
+    assert.equal(trace.includes("state.markStalled"), false);
+  });
+}
+
 test("detector failure notifies without ending monitoring and recovery still delivers completion", async () => {
   const trace: string[] = [];
   const owner = conversation();
@@ -2797,3 +2887,25 @@ for (const scenario of ["completed", "conflicting", "timeout", "inactivity", "ru
     assert.equal(trace.filter(s => s === "callback.run").length, ["completed", "running"].includes(scenario) ? 1 : 2);
   });
 }
+
+
+test("successful observation with no bound Claude PID still marks acceptance uncertain and finishes", async t => {
+  const incident = claudeMonitorIncident(t);
+  let owner = conversation({ ...incident.takeover, terminal_bridge_submission: { message_id: "message-1", status: "enter_dispatched" } });
+  owner.executor = { ...owner.executor, kind: "claude" };
+  const trace: string[] = [], ports = fakePorts(trace, owner);
+  ports.authority.reconcileAcceptance = async input => {
+    try { detectClaudeTranscriptAcceptance(incident.request, { claudeHome: incident.home, agentRows: [] }); }
+    catch (error) { return input.recover(error); }
+    throw new Error("missing PID must not be accepted");
+  };
+  ports.authority.markAcceptanceUncertain = input => {
+    assert.match(input.reason, /claude_bound_process_missing:.*successful registry observation/u);
+    owner = { ...owner, status: "stalled", stalled_reason: input.reason }; return owner;
+  };
+  ports.state.persistDetectorDiagnostic = () => { throw new Error("a confirmed missing process must not be treated as a transient reader outage"); };
+  await runTerminalMonitor({ initialConversation: owner, expectedTerminalMessageId: "message-1",
+    configuration: () => CONFIGURATION, lifecycle: { startedRecorded: true }, ports });
+  assert.equal(owner.status, "stalled");
+  assert.ok(trace.includes("present:submission_uncertain"));
+});

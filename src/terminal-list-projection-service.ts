@@ -547,6 +547,8 @@ function renderTerminalFirstListEntry(
               sessionId: sessionIdForConversation(turn),
               turnId: turnIdForConversation(turn),
               status: turn.status,
+              submissionPhase: stringValue(turn.native_session_takeover?.terminal_bridge_submission?.status),
+              stalledReason: stringValue(turn.stalled_reason),
               recoveryTurnId: turnIdForConversation(turn)
             })
           )
