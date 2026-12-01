@@ -1,18 +1,18 @@
 import { parseClaudeNativeConversationId } from "./claude-native-identity.js";
-import { exactClaudeTerminal } from "./claude-conversation-routing-identity.js";
+import { exactClaudeTerminal, claudeTerminalIdentityDiagnostic } from "./claude-conversation-routing-identity.js";
 import { parseTerminalConversationId } from "./terminal-agent-adapter.js";
 import { nonBlankString, recordValue } from "./value-guards.js";
 
 type Row = Record<string, unknown>;
 export type ClaudeManagedSendRoute = { kind: "native" } | { kind: "managed"; terminal: Row }
-  | { kind: "blocked"; reason: string };
+  | { kind: "blocked"; reason: string; identityDiagnostic?: string; verifiedTerminal?: Row };
 
 /** Preserve physical proof while applying Store eligibility from that scan's public action projection. */
 export function withClaudeManagedSendAuthority(raw: Row, projected: Row | undefined, writable: boolean): Row {
   const automaticTransfer = recordValue(projected?.native_store_authority)?.send_after_transfer === true;
   const blocked = !projected || !automaticTransfer && (["conflict", "unavailable"].includes(String(projected.management_state))
     || Boolean(projected.management_conflict || projected.management_unavailable));
-  const authority = Object.fromEntries(["native_store_authority", "management_state", "management_conflict", "management_unavailable"]
+  const authority = Object.fromEntries(["native_store_authority", "management_state", "management_conflict", "management_unavailable", "blocking_turns"]
     .filter(key => projected?.[key] !== undefined).map(key => [key, projected![key]]));
   return { ...raw, ...authority, available_actions: projected?.available_actions ?? {},
     ...(raw.agent === "claude" ? { _claude_managed_send_eligible: raw._claude_managed_send_eligible === true && writable && !blocked } : {}) };
@@ -63,7 +63,8 @@ export function claudeManagedSendRoute(nativeId: string, terminals: readonly Row
   if (candidates.length === 0) return { kind: "native" };
   if (candidates.length !== 1) return { kind: "blocked", reason: "terminal_identity_ambiguous" };
   const terminal = candidates[0];
-  if (!exactClaudeTerminal(nativeId, terminal)) return { kind: "blocked", reason: "terminal_identity_conflict" };
+  if (!exactClaudeTerminal(nativeId, terminal)) return { kind: "blocked", reason: "terminal_identity_conflict",
+    identityDiagnostic: claudeTerminalIdentityDiagnostic(nativeId, terminal) };
   const reason = claudeManagedTerminalSendBlockReason(terminal);
-  return reason ? { kind: "blocked", reason } : { kind: "managed", terminal };
+  return reason ? { kind: "blocked", reason, verifiedTerminal: terminal } : { kind: "managed", terminal };
 }

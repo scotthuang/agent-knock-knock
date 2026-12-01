@@ -1,3 +1,5 @@
+import { claudeMonitorIncident } from "./support/claude-monitor-incident.js";
+import { claudeTerminalObservationError } from "../src/claude-terminal-agent-observation.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -1244,4 +1246,33 @@ test("service declarations remain data-only and the facade exposes no raw any", 
       /node:fs|node:path|\.\/store\.js|\.\/session-store\.js|Record<[^>]*any|ResolvedTerminalConversation/u
     );
   }
+});
+
+
+test("Claude acceptance targets the bound PID and distinguishes reader failure, absent row and verified acceptance", async t => {
+  const incident = claudeMonitorIncident(t, "siblings/android");
+  const turn = { ...createConversation({ userRequest: incident.request.requestText, executorKind: "claude" }),
+    native_session_takeover: { ...incident.takeover, terminal_bridge_request_hash: incident.request.requestHash } };
+  const control: TerminalControlRef = { kind: "tmux", target: "fixture:0.0", session: "fixture", window: 0, pane: 0, panePid: incident.row.pid!, capabilities: [] };
+  let mode = "failure", observations = 0;
+  const facade = createTerminalAcceptanceCliFacade({
+    native: { codexProcessIncarnation() { throw new Error("Claude acceptance must not inspect Codex"); } },
+    terminal: { runtime: () => ({ loadClaudeAgentRows: (observation: { required?: boolean; pid?: number }) => {
+      assert.deepEqual(observation, { required: true, pid: incident.row.pid }); observations++;
+      if (mode === "failure") throw claudeTerminalObservationError({ rows: [], rejectedPids: [], errors: ["claude_reader_failed"] });
+      return mode === "missing" ? [] : mode === "duplicate" ? [incident.row, incident.row] : [incident.row];
+    } }), durableRequest: () => incident.request },
+    authority: { assertTurnCurrent() {} }
+  } as unknown as TerminalAcceptanceCliDependencies);
+  const detect = () => facade.execution({ claudeHome: incident.home }).detectAcceptance({ executor: "claude", conversation: turn, terminalControl: control });
+  await assert.rejects(detect(), { code: "claude_observation_temporarily_unavailable" });
+  mode = "missing";
+  await assert.rejects(detect(), error => {
+    assert.equal((error as { code: string }).code, "claude_bound_process_missing");
+    assert.match(String(error), /successful registry observation.*does not prove the OS process exited/u); return true;
+  });
+  mode = "duplicate";
+  await assert.rejects(detect(), { code: "claude_bound_process_ambiguous" });
+  mode = "verified";
+  assert.ok(await detect()); assert.equal(observations, 4);
 });

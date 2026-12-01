@@ -17,6 +17,8 @@ import { runCliCommandExecution, type CliCommandDependencies } from "../src/cli-
 import { unifiedConversationList } from "../src/conversation-list.js";
 import { compactAkkListModelProjection } from "../src/semantic-tool-list-projection.js";
 import { createConversationRouteStore, type ConversationRouteChoice } from "../src/conversation-route-store.js";
+import { projectBlockingTurn } from "../src/terminal-action-projection.js";
+import { withClaudeManagedSendAuthority } from "../src/claude-managed-send-route.js";
 
 const target = { configDir: "/fixture/.claude", sessionId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", pid: 123,
   processStart: "Sun Oct 11 01:00:00 2026" };
@@ -229,6 +231,25 @@ test("explicit physical Claude Send retains its token and original executor sema
   f.noTerminal();
   assert.equal((await f.run("send", input)).replayed, true);
   assert.equal(f.calls.length, 1);
+});
+
+test("managed Send refusals preserve blocking turn phase and explicit abandon guidance for both selectors", async t => {
+  for (const selector of [id, terminalId]) {
+    const f = fixture(t);
+    const blocking = projectBlockingTurn({ sessionId: "session-blocked", turnId: "turn-blocked",
+      status: "waiting_for_agent", submissionPhase: "enter_dispatched" });
+    const blocked = withClaudeManagedSendAuthority(terminal, { ...terminal,
+      management_state: "conflict", blocking_turns: [blocking] }, true);
+    f.terminals([blocked]);
+    await assert.rejects(f.run("send", { conversation: selector, message: "new task", messageId: "blocked-task" }),
+      /blocking_turns=.*turn-blocked.*enter_dispatched.*agent_knock_knock_close.*abandoning management.*not confirming successful completion/u);
+    assert.equal(f.calls.length, 0);
+    // The same route becomes usable after normal completion releases the blocking authority.
+    f.terminals([terminal]);
+    const sent = await f.run("send", { conversation: selector, message: "new task", messageId: "after-completion" });
+    assert.equal(sent.routing.terminal_mode, "managed");
+    assert.equal(f.calls.length, 1);
+  }
 });
 
 test("a physical token cannot bypass managed eligibility through a native Claude selector", async t => {
@@ -446,3 +467,65 @@ for (const selector of ["conversation", "terminal"] as const) {
     assert.doesNotMatch(JSON.stringify(deliveries[0].envelope), /PRIVATE_/);
   });
 }
+
+
+test("managed Send explains a stale process birth without offering recovery for the process now at that PID", async t => {
+  const f = fixture(t), actual = "Mon Feb 16 01:23:45 2026", supplied = "Mon Feb 16 03:23:45 2026";
+  const current = { ...terminal, _physical_agent_process_birth: localPsTime(actual) };
+  const blocking = projectBlockingTurn({ sessionId: "session-new", turnId: "turn-new-incarnation", status: "waiting_for_agent" });
+  f.terminals([withClaudeManagedSendAuthority(current, { ...current, management_state: "conflict", blocking_turns: [blocking] }, true)]);
+  const wrongId = createClaudeNativeConversationId({ ...target, processStart: supplied });
+  await assert.rejects(f.run("send", { conversation: wrongId, message: "task", messageId: "wrong-birth" }), error => {
+    assert.ok(error instanceof Error);
+    for (const text of ["terminal_identity_conflict", "procStart", supplied, actual, "UTC",
+      "Refresh List", "conversation_id", "verbatim"]) assert.ok(error.message.includes(text), error.message);
+    assert.doesNotMatch(error.message, /turn-new-incarnation|agent_knock_knock_close/u);
+    assert.deepEqual((error as Error & { blocking_turns?: unknown }).blocking_turns, []);
+    return true;
+  });
+  assert.equal(f.calls.length, 0, "a conflicting ID must never dispatch or silently select a replacement");
+  const correctId = createClaudeNativeConversationId({ ...target, processStart: actual });
+  await assert.rejects(f.run("send", { conversation: correctId, message: "task", messageId: "verified-blocker" }),
+    /blocking_turns=.*turn-new-incarnation.*agent_knock_knock_close/u);
+  f.terminals([current]);
+  const result = await f.run("send", { conversation: correctId, message: "task", messageId: "correct-birth" });
+  assert.equal(result.routing.terminal_mode, "managed");
+  assert.equal(result.requested_conversation_id, correctId);
+  assert.equal(f.calls.length, 1);
+});
+
+
+test("managed Send reports unsupported physical footer and the limits of external input", async t => {
+  const f = fixture(t);
+  f.terminals([{ ...terminal, available_actions: {}, physical_send_readiness: { ready: false, reason: "footer_unrecognized" } }]);
+  await assert.rejects(f.run("send", { conversation: id, message: "task", messageId: "unsupported-footer" }), error => {
+    assert.ok(error instanceof Error);
+    for (const text of ["footer_unrecognized", "AKK", "not evidence of terminal damage", "physical Send authorization",
+      "manually", "herdr agent prompt", "acceptance proof", "callbacks", "deduplication"]) assert.ok(error.message.includes(text), error.message);
+    return true;
+  });
+  assert.equal(f.calls.length, 0);
+  f.terminals([{ ...terminal, native_agent_session_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    available_actions: {}, physical_send_readiness: { ready: false, reason: "footer_unrecognized" } }]);
+  await assert.rejects(f.run("send", { conversation: id, message: "task", messageId: "identity-and-footer" }), error => {
+    assert.match(String(error), /terminal_identity_conflict/u);
+    assert.doesNotMatch(String(error), /herdr agent prompt/u); return true;
+  });
+  assert.equal(f.calls.length, 0);
+});
+
+
+test("stalled Send refuses with classified observation versus confirmed missing-process reasons", async t => {
+  for (const [stalledReason, code] of [["claude_reader_failed", "claude_observation_unavailable"],
+    ["claude_bound_process_missing: PID has no matching entry", "claude_bound_process_missing"],
+    ["the exact Claude process is absent from the local agent registry", "unclassified_stall_check_status"]]) {
+    const f = fixture(t);
+    const blocking = projectBlockingTurn({ sessionId: "session-stalled", turnId: "turn-stalled", status: "stalled", stalledReason });
+    f.terminals([withClaudeManagedSendAuthority(terminal, { ...terminal, management_state: "conflict", blocking_turns: [blocking] }, true)]);
+    await assert.rejects(f.run("send", { conversation: id, message: "task", messageId: "stalled" }), error => {
+      assert.ok(error instanceof Error); assert.ok(error.message.includes(`"stalled_reason_code":"${code}"`));
+      assert.match(error.message, /abandoning management.*not confirming successful completion/u); return true;
+    });
+    assert.equal(f.calls.length, 0);
+  }
+});

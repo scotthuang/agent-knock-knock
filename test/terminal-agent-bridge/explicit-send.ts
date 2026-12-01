@@ -1558,15 +1558,17 @@ test("managed user Send recaptures exact empty immediately before text", async (
   });
 
   await t.test("Claude verified footers submit once and prove native acceptance", async (t) => {
-    for (const completedShell of [false, true]) for (const userExplicitEnterAfterTextWithoutComposerVeto of [false, true]) {
-      await t.test(`${completedShell ? "2.1.303 completed shell" : "manual mode"}: ${userExplicitEnterAfterTextWithoutComposerVeto
+    for (const footerStyle of ["manual", "completed-shell", "context"] as const) for (const userExplicitEnterAfterTextWithoutComposerVeto of [false, true]) {
+      const completedShell = footerStyle === "completed-shell";
+      await t.test(`${footerStyle}: ${userExplicitEnterAfterTextWithoutComposerVeto
         ? "managed explicit Enter" : "strict Composer proof"}`, async (t) => {
-        const version = completedShell ? "2.1.303" : "2.1.295";
-        const request = completedShell ? "Reply with PONG\nDo not run commands or modify files." : "the user's newest managed request";
+        const version = footerStyle === "manual" ? "2.1.295" : "2.1.303";
+        const request = footerStyle !== "manual" ? "Reply with PONG\nDo not run commands or modify files." : "the user's newest managed request";
         const divider = "────────────────────────────────────────────────";
         // Redacted live 2.1.303 layout: footer is outside the Composer frame.
         const idleFooter = completedShell
           ? "  ⏵⏵ auto mode on · 1 shell · ↓ to manage          new task? /clear to save 362.8k tokens\n                                                                                    Debug"
+          : footerStyle === "context" ? "  ⏵⏵ bypass permissions on (shift+tab to cycle)                          97% context used"
           : "  ⏸ manual mode on";
         const injectedFooter = idleFooter;
         const history = completedShell ? "✻ Cogitated for 1h 48m 39s · done 19:43 · 1 shell still running\n" : "";

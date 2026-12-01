@@ -1516,20 +1516,25 @@ test("persisted generic and legacy routes beat changed current routing", () => {
 });
 
 
-test("detector uncertainty is saved in the advisory outbox once without ending the task", () => {
+for (const detail of ["reader unavailable", "claude_acceptance_confirmation_pending: text and Enter dispatched"]) {
+test(`detector uncertainty is saved in the advisory outbox once without ending the task: ${detail}`, () => {
   const h = createHarness();
   Object.assign(h.conversation, { callback_route: GENERIC_ROUTE });
   const prepare = (conversation: Conversation, diagnostic: Record<string, unknown>) => prepareDetectorNotification({
     conversation, diagnostic, statePath: STATE_PATH, logPath: LOG_PATH,
     prepare: input => h.service.prepareStallNotification(input)
   });
-  const notice = prepare(h.conversation, { status: "limited", fingerprint: "reader-missing" });
+  const notice = prepare(h.conversation, { status: "limited", fingerprint: "reader-missing", detail });
   assert.ok(notice.prepared);
   assert.equal(h.stored().status, "waiting_for_agent");
   const delivery = h.stored().callback_notification_delivery as Record<string, unknown>;
   assert.equal(delivery.kind, "completion_uncertain_notification");
   assert.equal(delivery.status, "pending");
   assert.match(String((delivery.message as { body: string }).body), /Monitoring continues/u);
+  if (detail.startsWith("claude_acceptance")) {
+    assert.match(String((delivery.message as { body: string }).body), /dispatched the task text and Enter.*cannot yet confirm Claude accepted/u);
+    assert.match(String((delivery.message as { body: string }).body), /Do not resend/u);
+  }
   assert.equal(prepare(h.stored(), notice.diagnostic).prepared, undefined);
   assert.equal(prepare(h.stored(), { status: "limited", fingerprint: "other-error" }).prepared, undefined,
     "never overwrite a pending advisory outbox");
@@ -1538,6 +1543,7 @@ test("detector uncertainty is saved in the advisory outbox once without ending t
   assert.equal(completed.outcome, "deliver", "advisory failure does not block the eventual result");
   assert.equal((h.stored().callback_notification_delivery as Record<string, unknown>).status, "superseded");
 });
+}
 
 for (const crash of [false, true]) {
   test(`durable callback survives prolonged offline and process recovery (crash=${crash})`, () => {
@@ -1583,10 +1589,12 @@ test("accepted uncertainty notice does not suppress the later timeout notice", (
   const h = createHarness();
   Object.assign(h.conversation, { callback_route: GENERIC_ROUTE });
   const notice = prepareDetectorNotification({ conversation: h.conversation,
-    diagnostic: { status: "limited", fingerprint: "reader-missing" },
+    diagnostic: { status: "limited", fingerprint: "reader-missing", detail: "claude_acceptance_observation_unavailable: reader failed" },
     statePath: STATE_PATH, logPath: LOG_PATH,
     prepare: input => h.service.prepareStallNotification(input) });
   assert.ok(notice.prepared);
+  assert.match(notice.prepared.message.body, /observation is temporarily unavailable.*not evidence that the process exited/u);
+  assert.equal(notice.prepared.message.metadata?.reason, "acceptance_observation_unavailable");
   h.ports.delivery.deliver = () => ({ kind: "local_ipc", injection: {}, wake: {},
     attempt_outcome: { disposition: "accepted", accepted_at: NOW.toISOString(), acceptance_id: "notice-received" } });
   h.service.runPrepared(notice.prepared);

@@ -1357,7 +1357,7 @@ test("prewritten attachments preserve transcript identity and ancestry rejection
     const fixture = createFixture(t, 290 + index);
     const request = `Reject prewritten attachment ${name}`;
     const anchor = fixture.capture();
-    const records = fixture.normalizeRecords(prewrittenAttachmentRecords(turnRecords({
+    const records: Record<string, unknown>[] = fixture.normalizeRecords(prewrittenAttachmentRecords(turnRecords({
       request,
       assistantText: "Must not complete",
       sessionId: fixture.sessionId,
@@ -2122,6 +2122,50 @@ test("Claude acceptance uses the byte anchor across prompt clock skew", (t) => {
     fixture.detectAcceptance(anchor, request)?.acceptanceId,
     uuid(1800)
   );
+});
+
+// A task can run in a nested directory while its session stays bound to the workspace.
+for (const subdirectory of ["projects/example/apps/editor", "clients/mobile", "apps/editor"]) {
+  test(`Claude managed task accepts and completes after cd to ${subdirectory}`, (t) => {
+    const fixture = createFixture(t);
+    const anchor = fixture.capture();
+    const request = "Report foreground completion; retain the background shell.";
+    const records: Record<string, unknown>[] = fixture.normalizeRecords(prewrittenAttachmentRecords(turnRecords({
+      request, assistantText: "Foreground complete", version: "2.1.303", ids: 6800
+    }))).map(record => ({ ...record, cwd: path.join(fixture.workspace, subdirectory) }));
+    const prompt = records.find(record => record.type === "user")!;
+    const metaUuid = uuid(6890);
+    for (const record of records) if (record.parentUuid === prompt.uuid) record.parentUuid = metaUuid;
+    records.splice(records.indexOf(prompt) + 1, 0, { ...prompt, uuid: metaUuid,
+      parentUuid: prompt.uuid, isMeta: true, message: { role: "user", content: "Internal continuation context" } });
+    fixture.writeRaw(records.map(jsonLine).join(""));
+    fixture.agentRows[0].status = "shell";
+    const accepted = fixture.detectAcceptance(anchor, request);
+    assert.equal(accepted?.acceptanceId, uuid(6800));
+    assert.equal(fixture.detect(anchor, request)?.text, "Foreground complete");
+    fixture.agentRows[0].status = "idle";
+    assert.equal(fixture.observeDead(anchor, request, accepted).status, "present");
+    assert.equal(anchor.cwd, fixture.workspace, "execution cwd must not rewrite the process identity");
+    fixture.appendRaw(jsonLine({ ...records.find(record => record.type === "user"), uuid: uuid(6900) }));
+    assert.throws(() => fixture.detectAcceptance(anchor, request), /multiple Claude transcript prompts/u);
+  });
+}
+
+test("Claude managed task directory relaxation retains session and directory boundaries", (t) => {
+  const fixture = createFixture(t);
+  const anchor = fixture.capture();
+  const request = "Exact task";
+  const records = fixture.normalizeRecords(turnRecords({ request, assistantText: "Done", ids: 7000 }));
+  for (const cwd of [path.dirname(fixture.workspace), fixture.workspace + "-other/app", "relative/app"] ) {
+    fixture.writeRaw(records.map(record => jsonLine({ ...record, cwd })).join(""));
+    assert.equal(fixture.detectAcceptance(anchor, request), undefined, cwd);
+  }
+  fixture.writeRaw(records.map(record => jsonLine({ ...record,
+    cwd: path.join(fixture.workspace, "app"), sessionId: uuid(7100) })).join(""));
+  assert.equal(fixture.detectAcceptance(anchor, request), undefined);
+  fixture.writeRaw(records.map(record => jsonLine({ ...record, cwd: path.join(fixture.workspace, "app") })).join(""));
+  fixture.agentRows[0].startedAt = AGENT_STARTED_AT_MS + 1;
+  assert.throws(() => fixture.detectAcceptance(anchor, request), /session identity changed/u);
 });
 
 test("Claude acceptance fails closed on duplicate prompts, identity drift, and rotation", (t) => {

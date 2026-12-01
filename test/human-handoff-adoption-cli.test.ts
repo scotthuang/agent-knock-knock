@@ -1406,8 +1406,9 @@ for (const agent of ["codex", "claude"] as const) {
       const closedOutput = JSON.parse(closed.stdout);
       assert.equal(closedOutput.closed, true);
       assert.equal(closedOutput.management_released, true);
-      assert.equal(closedOutput.terminal_input_sent, true);
-      assert.equal(closedOutput.terminal_input_dispatched, true);
+      assert.equal(closedOutput.terminal_input_sent, false);
+      assert.equal(closedOutput.terminal_input_dispatched, false);
+      assert.equal(closedOutput.historical_terminal_input_dispatched, true);
       assert.equal(closedOutput.terminal_dispatch_resolved, true);
       assert.match(String(closedOutput.next_action ?? ""), /Watch/u);
 
@@ -1989,8 +1990,9 @@ test("explicit Close ignores the obsolete verified-dead crash seam and commits S
     const output = JSON.parse(closed.stdout);
     assert.equal(output.closed, true);
     assert.equal(output.management_released, true);
-    assert.equal(output.terminal_input_sent, true);
-    assert.equal(output.terminal_input_dispatched, true);
+    assert.equal(output.terminal_input_sent, false);
+    assert.equal(output.terminal_input_dispatched, false);
+    assert.equal(output.historical_terminal_input_dispatched, true);
     assert.equal(output.terminal_dispatch_resolved, true);
     const closedState = JSON.parse(
       fs.readFileSync(paths.statePath, "utf8")

@@ -1,4 +1,4 @@
-import { claudeTerminalObservationFailure, claudeTerminalWindowRole, normalizeClaudeAgentRows, readClaudeTerminalAgent, readClaudeTerminalAgents, readClaudeTerminalAgentsForDiscovery } from "./claude-terminal-agent-observation.js";
+import { claudeTerminalObservationError, claudeTerminalWindowRole, normalizeClaudeAgentRows, readClaudeTerminalAgent, readClaudeTerminalAgents, readClaudeTerminalAgentsForDiscovery } from "./claude-terminal-agent-observation.js";
 import { isClaudeNativeConversationId, parseClaudeNativeConversationId } from "./claude-native-identity.js";
 import { isAuditedCodexPaginatedServerPair } from "./codex-lifecycle-compatibility.js";
 import { runningCodexExecutables } from "./codex-running-executable.js";
@@ -334,7 +334,7 @@ async function claudeAgentRowsForDiscovery(input: Pick<CreateTerminalRuntimeCliA
   const pid = claudeTargetPid(input.options);
   const result = (pid === undefined ? undefined : readClaudeTerminalAgent(input.options, pid)) ??
     await readClaudeTerminalAgentsForDiscovery(input.options);
-  if (result.errors.length) throw new Error(claudeTerminalObservationFailure(result));
+  if (result.errors.length) throw claudeTerminalObservationError(result);
   return result.rows;
 }
 
@@ -352,7 +352,7 @@ function claudeAgentRows(
     const pid = observation.pid ?? claudeTargetPid(options);
     const result = (pid === undefined ? undefined : readClaudeTerminalAgent(options, pid)) ?? readClaudeTerminalAgents(options);
     if (observation.required && result.errors.length) {
-      throw new Error(claudeTerminalObservationFailure(result));
+      throw claudeTerminalObservationError(result);
     }
     return result.rows;
   }

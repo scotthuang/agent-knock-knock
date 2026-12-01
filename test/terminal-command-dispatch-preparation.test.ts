@@ -19,8 +19,11 @@ import {
 } from "../src/terminal-dispatch-capability.js";
 import type { TerminalControlSendRequest } from
   "../src/terminal-dispatch-composition.js";
-import type { TerminalDispatchExecutionService } from
+import { TerminalDispatchExecutionService, type TerminalDispatchExecutionPorts } from
   "../src/terminal-dispatch-execution.js";
+import { runTerminalControlSend, type TerminalDispatchTransportDependencies } from "../src/terminal-command-dispatch-transport.js";
+import { applyTerminalBridgeSubmission, terminalBridgeSubmission } from "../src/terminal-dispatch-receipt.js";
+import { claudeTerminalObservationError } from "../src/claude-terminal-agent-observation.js";
 import { terminalRuntimeResourceKey } from
   "../src/terminal-control-ref.js";
 import {
@@ -29,7 +32,8 @@ import {
 } from "../src/mutation-transaction.js";
 import {
   createConversation,
-  createMessage
+  createMessage,
+  type Conversation
 } from "../src/protocol.js";
 
 const CONTROL: TerminalControlRef = {
@@ -49,6 +53,7 @@ async function runFixture(input: {
   agentVersion?: string;
   trace?: string[];
   claude?: { cwd: string; home: string; sessionId: string; startedAt: number; rows(): ClaudeAgentRow[] };
+  afterPrepare?(request: TerminalControlSendRequest, prepared: PreparedTerminalControlSend, ports: TerminalDispatchPreparationPorts): Promise<void>;
 } = {}): Promise<{ result?: PreparedTerminalControlSend; trace: string[] }> {
   const trace = input.trace ?? [];
   const storeDir = path.resolve("/private/tmp/akk-dispatch-preparation-store");
@@ -70,7 +75,7 @@ async function runFixture(input: {
     conversation,
     id: "message-1",
     from: "openclaw",
-    to: "codex",
+    to: conversation.executor.actor,
     type: "task",
     body: "hello"
   });
@@ -206,6 +211,7 @@ async function runFixture(input: {
       ordinaryScrollbackLines: 120,
       foregroundScrollbackLines: 240
     });
+    if (result && input.afterPrepare) await input.afterPrepare(request, result, ports);
   });
   return { result, trace };
 }
@@ -265,6 +271,74 @@ test("Claude dispatch rechecks current reader and transcript admission with acti
   const recovered = await runFixture({ claude, bridgeEnabled: true });
   assert.equal(recovered.result?.claudeTranscriptAnchor?.offset_bytes, fs.statSync(transcript).size,
     "execution captures a fresh boundary rather than retaining the earlier observation");
+
+  await t.test("reader outage after Enter hands the same pending Turn to its monitor", async () => {
+    await runFixture({ claude, bridgeEnabled: true, async afterPrepare(request, prepared, preparationPorts) {
+      const responses: Record<string, unknown>[] = [];
+      const handoffs: { turn: string; message: unknown; persisted?: Conversation }[] = [];
+      const stages: string[] = [];
+      let stored: Conversation | undefined, reads = 0, now = Date.parse(prepared.bridgeStartedAt);
+      const clock = { now: () => new Date(now), nowMs: () => now,
+        sleep: async (ms: number) => { now += ms; } };
+      const execution = new TerminalDispatchExecutionService(undefined, {
+        clock, authority: { assertTurnCurrent() {} }, acceptance: {
+          detectClaude() {
+            reads++;
+            throw claudeTerminalObservationError({ errors: ["claude_reader_failed"], rows: [], rejectedPids: [] });
+          }
+        }
+      } as unknown as TerminalDispatchExecutionPorts);
+      const ports: Partial<TerminalDispatchTransportDependencies["ports"]> = {
+        withTerminalBridgeSubmission: mutation => applyTerminalBridgeSubmission(mutation, {
+          dispatcherPid: 123, terminalControl: CONTROL, storeDir: prepared.lockedStoreDir
+        }),
+        terminalControlFromTakeover: () => CONTROL,
+        terminalBindingLedgerFields: () => ({}),
+        terminalDispatchCapabilityRepositories: () => ({
+          state: { save(_scopes, _resources, conversation) { stored = conversation; } },
+          ledger: { save() {}, restore() {} }, audit: { append() {}, appendPreparedMessage() {} },
+          rollbackBeforeInput: () => true
+        }),
+        startTerminalBridgeMonitorForConversation({ conversation }) {
+          handoffs.push({ turn: conversation.conversation_id, message: terminalBridgeSubmission(conversation)?.message_id, persisted: stored });
+          return { pid: 4172 };
+        }
+      };
+      request.nextConversation = { ...request.nextConversation, status: "waiting_for_agent", gateway_method: "agent-knock-knock.callback" };
+      await runTerminalControlSend(request, {
+        prepare: async () => ({
+          ...prepared, execution,
+          terminalBridge: { async send(agent, terminalControl, _text, options) {
+            const context = { agent, terminalControl, multiline: false };
+            for (const stage of ["text_injected", "enter_dispatched"] as const) {
+              stages.push(stage);
+              await options?.onTransportStage?.({ ...context, stage });
+            }
+            return { ...context, stage: "enter_dispatched" as const };
+          } } as TerminalAgentBridge,
+          presentationPorts: { ...prepared.presentationPorts, write: value => responses.push(value) }
+        }),
+        ports: ports as TerminalDispatchTransportDependencies["ports"], preparationPorts, foregroundProofs: preparationPorts.foregroundProofs,
+        defaults: { acceptanceTimeoutMs: 10, acceptancePollIntervalMs: 10, agentTimeoutMinutes: 60, agentHardTimeoutMinutes: 720,
+          ordinaryScrollbackLines: 120, foregroundScrollbackLines: 240 },
+        runtime: { now: clock.now, pid: () => 123, env: () => ({}), appendEvent() {}, log() {}, exit: code => assert.fail(`unexpected exit ${code}`) }
+      });
+      assert.ok(reads > 0);
+      assert.deepEqual(stages, ["text_injected", "enter_dispatched"]);
+      assert.equal(handoffs.length, 1);
+      const [handoff] = handoffs, [receipt] = responses;
+      assert.equal(handoff.turn, request.conversation.turn_id);
+      assert.equal(handoff.message, request.message.id);
+      assert.equal(handoff.persisted?.status, "waiting_for_agent");
+      assert.equal(terminalBridgeSubmission(handoff.persisted!)?.status, "enter_dispatched");
+      assert.equal(terminalBridgeSubmission(handoff.persisted!)?.message_id, request.message.id);
+      assert.equal(receipt.turn_id, handoff.turn);
+      assert.equal(receipt.status, "submission_pending_acceptance");
+      assert.equal(receipt.monitor_pid, 4172);
+      assert.equal(receipt.callback_expected, true);
+      assert.equal(receipt.do_not_retry, true);
+    } });
+  });
 });
 
 test("managed Send rejects known paginated Codex history before UI preparation", async () => {

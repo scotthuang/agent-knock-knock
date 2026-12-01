@@ -9,6 +9,7 @@ import { claudeReaderConfiguration, claudeReaderDiagnostic, claudeReaderNextActi
   type ClaudeReaderDiagnostic } from "./claude-reader-configuration.js";
 import { observeClaudeTerminalRegistry, observeClaudeTerminalRegistryRow, observeClaudeTerminalWindow } from "./claude-terminal-registry-observation.js";
 import { isRecord, nonBlankString } from "./value-guards.js";
+import { CLAUDE_OBSERVATION_TEMPORARILY_UNAVAILABLE } from "./terminal-submission-facts.js";
 import { completedClaudeAgentDiscovery, readClaudeAgentDiscovery } from "./claude-agent-discovery-cache.js";
 
 export interface ClaudeTerminalAgentObservation {
@@ -21,6 +22,17 @@ export function claudeTerminalObservationFailure(result: ClaudeTerminalAgentObse
   const reader = result.reader ? `; reader=${JSON.stringify(result.reader.executable)} source=${result.reader.source}` : "";
   const hint = result.next_action ? "; check AKK_NATIVE_CLAUDE_BIN in the environment that starts this Host (a separate shell export does not update a running Host)" : "";
   return `Claude agent session observation failed (${result.errors.join(", ")}${reader})${hint}; refusing to treat the process as a virgin session`;
+}
+
+/** Read failures are not negative process evidence. Identity conflicts remain non-retryable here. */
+export function claudeTerminalObservationError(result: ClaudeTerminalAgentObservation): Error {
+  const temporary = result.errors.length > 0 && result.errors.every(code =>
+    ["claude_reader_failed", "claude_reader_unavailable", "claude_registry_registry_unavailable",
+      "claude_registry_sample_changed", "claude_registry_process_observation_unavailable",
+      "claude_discovery_snapshot_unavailable"].includes(code));
+  return Object.assign(new Error(claudeTerminalObservationFailure(result)), {
+    code: temporary ? CLAUDE_OBSERVATION_TEMPORARILY_UNAVAILABLE : "claude_observation_verification_failed"
+  });
 }
 /** Static fixtures never gain registry authority from caller-supplied metadata. */
 export function normalizeClaudeAgentRows(rows: readonly unknown[]): ClaudeAgentRow[] {

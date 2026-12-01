@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import childProcess, { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import fs, { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -161,6 +162,44 @@ test("targeted registry metadata is fresh and preserves legacy absence separatel
     chmodSync(f.file, 0o600); unlinkSync(f.file);
     assert.deepEqual(read(), { state: "absent" });
   } finally { await f.cleanup(); }
+});
+
+test("an in-place update or atomic replacement during the registry read requires a fresh sample", async t => {
+  const f = await fixture();
+  t.after(f.cleanup);
+  const read = () => observeClaudeTerminalRegistryRow({ configDir: f.configDir, pid: f.pid });
+  for (const mode of ["rewrite", "replace"]) {
+    f.registry.status = "idle"; f.save();
+    const originalRead = fs.readSync;
+    const hook = t.mock.method(fs, "readSync", (fd, buffer, offset, length, position) => {
+      const bytesRead = originalRead(fd, buffer, offset, length, position);
+      f.registry.status = "working";
+      if (mode === "rewrite") f.save();
+      else {
+        writeFileSync(f.file + ".next", JSON.stringify(f.registry), { mode: 0o600 });
+        fs.renameSync(f.file + ".next", f.file);
+      }
+      return bytesRead;
+    });
+    syncBuiltinESMExports();
+    try { assert.deepEqual(read(), { state: "invalid", reason: "sample_changed" }, mode); }
+    finally { hook.mock.restore(); syncBuiltinESMExports(); }
+    const fresh = read();
+    assert.equal(fresh.state === "verified" && fresh.row.status, "working");
+  }
+});
+
+test("a failed ps probe leaves identity unverified and a later observation can recover", async t => {
+  const f = await fixture();
+  t.after(f.cleanup);
+  const read = () => observeClaudeTerminalRegistryRow({ configDir: f.configDir, pid: f.pid });
+  const hook = t.mock.method(childProcess, "spawnSync", () => ({
+    error: Object.assign(new Error("timed out"), { code: "ETIMEDOUT" }), status: null, signal: "SIGTERM", stdout: "", stderr: ""
+  }));
+  syncBuiltinESMExports();
+  try { assert.deepEqual(read(), { state: "invalid", reason: "process_observation_unavailable" }); }
+  finally { hook.mock.restore(); syncBuiltinESMExports(); }
+  assert.equal(read().state, "verified");
 });
 
 test("exact Claude runtime rows and versions avoid enumeration but never fall back from an invalid present registry", async () => {

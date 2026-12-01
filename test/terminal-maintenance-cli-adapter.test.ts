@@ -547,7 +547,7 @@ test("managed cancel preserves parent acquire and release error priority", async
   }
 });
 
-test("explicit Close persists user intent when linked cleanup is missing", async (t) => {
+for (const historicalInput of [false, true]) test(`explicit Close preserves history=${historicalInput} without dispatching input when linked cleanup is missing`, async (t) => {
   const storeDir = fs.mkdtempSync(path.join(os.tmpdir(), "akk-user-close-"));
   t.after(() => fs.rmSync(storeDir, { recursive: true, force: true }));
   const initial = conversation("user-close", "stalled");
@@ -582,6 +582,7 @@ test("explicit Close persists user intent when linked cleanup is missing", async
       terminal_bridge: true,
       terminal_control: closeControl,
       terminal_bridge_message_id: "message-after-route-renumber",
+      terminal_bridge_submission: { message_id: "message-after-route-renumber", status: historicalInput ? "enter_dispatched" : "prepared" },
       deferred_foreground_transfer_id: "deferred-transfer-missing"
     }
   };
@@ -669,6 +670,8 @@ test("explicit Close persists user intent when linked cleanup is missing", async
   assert.equal(output.closed, true);
   assert.equal(output.management_released, true);
   assert.equal(output.terminal_input_sent, false);
+  assert.equal(output.terminal_input_dispatched, false);
+  assert.equal(output.historical_terminal_input_dispatched, historicalInput);
   assert.equal(output.coding_agent_stopped, false);
   assert.equal(output.tmux_pane_closed, false);
   assert.equal(output.terminal_dispatch_resolved, false);
@@ -689,6 +692,7 @@ test("explicit Close persists user intent when linked cleanup is missing", async
     disposition: "user_abandoned_management",
     terminal_input_sent: false,
     terminal_input_dispatched: false,
+    historical_terminal_input_dispatched: historicalInput,
     coding_agent_stopped: false,
     tmux_pane_closed: false
   });

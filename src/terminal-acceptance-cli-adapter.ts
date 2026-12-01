@@ -394,7 +394,7 @@ export interface TerminalAcceptanceCliDependencies {
   terminal: {
     runtime(options: TerminalAcceptanceCliOptions): {
       loadClaudeAgentRows(
-        observation?: { required?: boolean }
+        observation?: { required?: boolean; pid?: number }
       ): readonly ClaudeAgentRow[];
       createBridge(): TerminalAcceptanceBridge;
     };
@@ -635,14 +635,17 @@ class TerminalAcceptanceCliApplication {
           captureCodex: captureCodexRolloutAcceptanceAnchor,
           detectCodexCandidates: detectCodexCandidateSetRolloutAcceptance,
           detectBoundCodex: detectCodexRolloutAcceptance,
-          detectClaude: (conversation, control) =>
-            detectClaudeTranscriptAcceptance(
-              this.#dependencies.terminal.durableRequest(conversation, control),
-              {
-                claudeHome: expandHome(options.claudeHome),
-                agentRows: runtime().loadClaudeAgentRows()
-              }
-            )
+          detectClaude: (conversation, control) => {
+            const request = this.#dependencies.terminal.durableRequest(conversation, control);
+            const pid = isRecord(request.context) ? request.context.pid : undefined;
+            if (!Number.isSafeInteger(pid) || Number(pid) < 1) {
+              throw new Error("Claude acceptance observation requires the bound Turn PID");
+            }
+            return detectClaudeTranscriptAcceptance(request, {
+              claudeHome: expandHome(options.claudeHome),
+              agentRows: runtime().loadClaudeAgentRows({ required: true, pid: Number(pid) })
+            });
+          }
         },
         terminal: {
           proveExactDraftStillPresent: (input) =>

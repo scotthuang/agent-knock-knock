@@ -1,4 +1,5 @@
 import { execFile as execFileCallback } from "node:child_process";
+import { assertClaudeProcessIdentity } from "./claude-identity-diagnostics.js";
 import { lstat, readFile, realpath } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -80,7 +81,7 @@ async function assertLiveNativeRegistry(identity: ClaudeNativeIdentity, fields: 
   const run = options.run ?? runClaudeNativeCommand;
   const processInfo = (await run("/bin/ps", ["-p", String(identity.pid), "-o", "uid=", "-o", "lstart="],
     { ...process.env, LC_ALL: "C", TZ: "UTC" })).trim().replace(/\s+/gu, " ");
-  if (processInfo !== `${process.getuid?.()} ${identity.processStart}`) throw new ClaudeNativeError("process_changed", "Claude process identity changed");
+  assertClaudeProcessIdentity(identity, processInfo, process.getuid?.(), "Claude process identity changed");
   await owned(await realpath(path.dirname(fields.socketPath)), "directory"); await owned(fields.socketPath, "socket");
 }
 function catalogEntry(identity: ClaudeNativeIdentity, fields: NativeFields, row: Record<string, unknown>,

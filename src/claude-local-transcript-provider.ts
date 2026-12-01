@@ -1183,7 +1183,11 @@ function latestClaudeRootHumanPromptEntry(
 }
 
 function isClaudeRootHumanPrompt(record: TranscriptRecord): boolean {
+  const origin = isRecord(record.origin) ? record.origin.kind : undefined;
   return record.type === "user" &&
+    (record.isMeta !== true || origin === "peer") &&
+    origin !== "task-notification" && record.isCompactSummary !== true &&
+    record.isVisibleInTranscriptOnly !== true &&
     isRecord(record.message) &&
     record.message.role === "user" &&
     record.isSidechain !== true &&
@@ -2189,7 +2193,11 @@ function readClaudeTranscriptTurnSnapshot(
   if (readMode !== "durable_fallback") {
     const agent = exactInteractiveAgent(options.agentRows, anchor.pid);
     if (!agent) {
-      throw new Error("the exact Claude process is absent from the local agent registry");
+      const missing = !options.agentRows.some(row => row.pid === anchor.pid);
+      const code = missing ? "claude_bound_process_missing" : "claude_bound_process_ambiguous";
+      throw Object.assign(new Error(`${code}: bound Claude PID ${anchor.pid} ${missing
+        ? "has no matching entry after a successful registry observation; this does not prove the OS process exited"
+        : "has no unique verified interactive registry entry"}`), { code });
     }
     if (
       agent.startedAt !== anchor.agent_started_at_ms ||
@@ -2287,6 +2295,15 @@ function readClaudeTranscriptTurnSnapshot(
   }
 }
 
+/** The anchor/registry cwd binds the process; a task may execute below it after cd. */
+function managedExecutionDirectoryMatches(value: unknown, sessionCwd: string): boolean {
+  const cwd = nonEmptyString(value);
+  if (!cwd || !path.isAbsolute(cwd)) return false;
+  const relative = path.relative(path.resolve(sessionCwd), path.resolve(cwd));
+  return relative === "" ||
+    (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`));
+}
+
 function matchingManagedPrompt(
   snapshot: Pick<ClaudeTranscriptTurnSnapshot, "records" | "sessionId" | "cwd" | "expectedRequestHash" | "expectedPromptText" | "expectedPromptUuid">
 ): TranscriptRecord | undefined {
@@ -2297,13 +2314,9 @@ function matchingManagedPrompt(
       : snapshot.expectedPromptText !== undefined
         ? exactPromptText(promptText) === snapshot.expectedPromptText
         : exactRequestFingerprint(promptText) === snapshot.expectedRequestHash;
-    return record.type === "user" &&
-      isRecord(record.message) &&
-      record.message.role === "user" &&
-      record.isSidechain !== true &&
-      nonEmptyString(record.agentId) === undefined &&
+    return isClaudeRootHumanPrompt(record) &&
       record.sessionId === snapshot.sessionId &&
-      normalizePath(record.cwd) === normalizePath(snapshot.cwd) &&
+      managedExecutionDirectoryMatches(record.cwd, snapshot.cwd) &&
       validTimestampMs(record.timestamp) !== undefined &&
       promptText !== undefined &&
       exactPromptIdentity &&
@@ -2321,7 +2334,7 @@ function matchingManagedPrompt(
   if (!promptUuid) {
     throw new Error("matched Claude transcript prompt has no stable UUID");
   }
-  assertSupportedRecord(prompt, snapshot.sessionId, snapshot.cwd);
+  assertSupportedRecord(prompt, snapshot.sessionId);
   return prompt;
 }
 
@@ -2346,12 +2359,7 @@ function completionFromRecords(
   const promptIndex = records.indexOf(prompt);
   const nextHumanPromptIndex = records.findIndex((record, index) =>
     index > promptIndex &&
-    record.type === "user" &&
-    isRecord(record.message) &&
-    record.message.role === "user" &&
-    record.isSidechain !== true &&
-    nonEmptyString(record.agentId) === undefined &&
-    userPromptText(record) !== undefined
+    isClaudeRootHumanPrompt(record)
   );
   if (
     options.requireVerifiableCompletionSignal === true &&
@@ -2363,7 +2371,10 @@ function completionFromRecords(
         "Claude transcript next human prompt has no stable UUID"
       );
     }
-    assertSupportedRecord(nextHumanPrompt, sessionId, snapshot.cwd);
+    assertSupportedRecord(nextHumanPrompt, sessionId);
+    if (!managedExecutionDirectoryMatches(nextHumanPrompt.cwd, snapshot.cwd)) {
+      throw new Error("Claude next prompt execution directory is outside the bound session directory");
+    }
   }
   const turnRecords = records.slice(
     promptIndex,
