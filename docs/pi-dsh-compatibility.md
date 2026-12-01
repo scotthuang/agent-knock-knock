@@ -1,5 +1,13 @@
 # Pi and DeepSeek Harness connector compatibility
 
+## Claude managed Send recovery and Watch reminders — core 0.16.25
+
+Pi 0.1.0-poc.33 and DeepSeek Harness 0.1.0-rc.39 pin core 0.16.25 on `next`.
+AKK keeps observing the original Claude submission after a temporary read failure.
+Input and permission reminders stay attached to that task across mid-turn additions.
+The operator reported testing the patched core on DSH Web 0.2.2-rc.5. This change
+adds no Host versions. [PR #560](https://github.com/scotthuang/agent-knock-knock/pull/560)
+
 ## Watching tasks entered directly in Claude Code — core 0.16.24
 
 Pi 0.1.0-poc.32 and DeepSeek Harness 0.1.0-rc.38 pin core 0.16.24 on `next`.

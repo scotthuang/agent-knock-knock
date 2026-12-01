@@ -785,19 +785,12 @@ async function reconcileSubmissionPhase({
   return "proceed";
 }
 
-async function reconcileDispatchedSubmission({
-  state,
-  configuration,
-  ports,
-  terminalControl,
-  currentMessageId,
-  submission,
-  status
-}: SubmissionPhaseInput & {
+async function reconcileDispatchedSubmission(input: SubmissionPhaseInput & {
   currentMessageId: string;
   submission: JsonRecord;
   status: "text_injected" | "enter_dispatched";
 }): Promise<"continue" | "finished"> {
+  const { state, configuration, ports, terminalControl, currentMessageId, submission, status } = input;
   const dispatcherPid = Number(submission.dispatcher_pid);
   if (
     Number.isSafeInteger(dispatcherPid) &&
@@ -823,6 +816,10 @@ async function reconcileDispatchedSubmission({
     });
     return "finished";
   }
+  const hardDeadlineReached = () => state.executor.kind === "claude" &&
+    decideTerminalMonitorAfterEffectsTimeout({ nowMs: ports.runtime.nowMs(), taskStartedAtMs: state.taskStartedAtMs,
+      lastActivityAtMs: state.lastActivityAtMs, hardTimeoutMinutes: configuration.hardTimeoutMinutes }).kind === "hard_timeout";
+  const deadlineReason = "Claude managed Send reached its hard deadline after Enter; acceptance remains unverified. Do not resend.";
   let temporaryObservationFailure = false;
   const result = await ports.authority.reconcileAcceptance({
     conversation: state.conversation,
@@ -840,29 +837,18 @@ async function reconcileDispatchedSubmission({
         });
         return "finished";
       }
-      return "pending";
+      return hardDeadlineReached() ? endUnconfirmedEnter(input, deadlineReason) : "pending";
     },
     recover: (error) => {
       if (ports.authority.storeOperationTimeout(error)) {
         throw error;
       }
       if (state.executor.kind === "claude" && isTemporaryClaudeObservationError(error)) {
+        if (hardDeadlineReached()) return endUnconfirmedEnter(input, deadlineReason);
         temporaryObservationFailure = true;
         return "continue";
       }
-      const reason = error instanceof Error ? error.message : String(error);
-      state.conversation = ports.authority.markAcceptanceUncertain({
-        conversation: state.conversation,
-        terminalControl,
-        reason
-      });
-      ports.presentation.emit({
-        kind: "submission_uncertain",
-        conversation: state.conversation,
-        deliveryReceipt: "enter_dispatched",
-        reason
-      });
-      return "finished";
+      return endUnconfirmedEnter(input, error instanceof Error ? error.message : String(error));
     }
   });
   if (temporaryObservationFailure) {
@@ -879,6 +865,22 @@ async function reconcileDispatchedSubmission({
     return "continue";
   }
   return result;
+}
+
+/** Called under the terminal lock, after the final observation of this message. */
+function endUnconfirmedEnter({ state, ports, terminalControl }: SubmissionPhaseInput, reason: string): "finished" {
+  state.conversation = ports.authority.markAcceptanceUncertain({
+    conversation: state.conversation,
+    terminalControl,
+    reason
+  });
+  ports.presentation.emit({
+    kind: "submission_uncertain",
+    conversation: state.conversation,
+    deliveryReceipt: "enter_dispatched",
+    reason
+  });
+  return "finished";
 }
 
 /** An Enter receipt is not acceptance. Notify after one minute, retaining observation and ownership. */

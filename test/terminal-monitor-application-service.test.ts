@@ -2889,6 +2889,41 @@ for (const scenario of ["completed", "conflicting", "timeout", "inactivity", "ru
 }
 
 
+for (const observation of ["temporary reader failure", "no acceptance evidence"] as const) {
+  test(`unconfirmed Claude Enter reaches its hard deadline after ${observation}`, async () => {
+    const owner = conversation({ terminal_bridge_submission: { message_id: "message-1", status: "enter_dispatched" } });
+    owner.executor = { ...owner.executor, kind: "claude" };
+    const trace: string[] = [], ports = fakePorts(trace, owner);
+    const reads: number[] = [];
+    let now = 59_000;
+    ports.runtime.nowMs = () => now;
+    ports.runtime.sleep = () => {
+      assert.ok(now < 60_000, "monitor kept polling an unconfirmed Enter past its hard deadline");
+      now = 60_000;
+    };
+    ports.authority.reconcileAcceptance = async input => {
+      reads.push(now);
+      return observation === "temporary reader failure"
+        ? input.recover(claudeTerminalObservationError({ rows: [], rejectedPids: [], errors: ["claude_reader_failed"] }))
+        : input.apply({ outcome: "pending" });
+    };
+    ports.authority.markAcceptanceUncertain = input => {
+      assert.equal(now, 60_000);
+      assert.equal(input.conversation, owner);
+      assert.equal(input.terminalControl, CONTROL);
+      assert.match(input.reason, /hard.*deadline.*acceptance remains unverified/iu);
+      trace.push("original-enter.uncertain");
+      return { ...owner, status: "stalled", stalled_reason: input.reason };
+    };
+    await runTerminalMonitor({ initialConversation: owner, expectedTerminalMessageId: "message-1",
+      configuration: () => ({ ...CONFIGURATION, hardTimeoutMinutes: 1 }),
+      lifecycle: { startedRecorded: true }, ports });
+    assert.deepEqual(reads, [59_000, 60_000]);
+    assert.deepEqual(trace.filter(event => event === "original-enter.uncertain" || event.startsWith("present:")),
+      ["original-enter.uncertain", "present:submission_uncertain"]);
+  });
+}
+
 test("successful observation with no bound Claude PID still marks acceptance uncertain and finishes", async t => {
   const incident = claudeMonitorIncident(t);
   let owner = conversation({ ...incident.takeover, terminal_bridge_submission: { message_id: "message-1", status: "enter_dispatched" } });

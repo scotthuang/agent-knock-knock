@@ -2,9 +2,12 @@
 
 ## Unreleased
 
+## 0.16.25 / Pi 0.1.0-poc.33 / DeepSeek Harness 0.1.0-rc.39 — 2026-12-01
+
 - Claude managed Send recognizes the Composer footer with a context-usage percentage and follows verified tasks into subdirectories of their bound workspace. When a temporary reader failure delays acceptance, AKK keeps watching the original submission and can deliver its final result after recovery.
 - A rejected Claude Send identifies the mismatched process or session fields. Recovery guidance identifies blocking turns only after verifying the target. Close receipts distinguish input sent earlier from actions taken while releasing management.
 - A Claude Watch keeps permission and input reminders tied to the original task when a user adds input mid-turn. If delivery needs a retry, the reminder keeps its notification ID and expires when a different task takes over.
+- Pi `0.1.0-poc.33` and DeepSeek Harness `0.1.0-rc.39` pin core `0.16.25` on `next`.
 
 ## 0.16.24 / Pi 0.1.0-poc.32 / DeepSeek Harness 0.1.0-rc.38 — 2026-11-28
 
