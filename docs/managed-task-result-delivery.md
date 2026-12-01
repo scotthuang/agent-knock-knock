@@ -40,6 +40,8 @@ Monitoring continues when delivery of that notice fails. Once detection recovers
 the ordinary completion path saves and sends the final result. A final result
 supersedes an unaccepted obsolete advisory; accepted notification evidence is
 retained. An accepted uncertainty notice does not count as a timeout notice.
+When Enter has been dispatched, a temporary Claude reader failure leaves the original task under observation. At the hard deadline the monitor checks for acceptance one last time. If acceptance is still unproven, it records an uncertain submission and stops polling. The Enter receipt remains available; do not resend on that evidence.
+
 For accepted Claude terminal Turns, configured inactivity and hard-lifetime
 limits trigger a durable uncertainty notice rather than ending observation.
 The monitor continues checking the original task; verified completion uses the

@@ -823,6 +823,25 @@ async function reconcileDispatchedSubmission({
     });
     return "finished";
   }
+  const hardDeadlineReached = () => state.executor.kind === "claude" &&
+    decideTerminalMonitorAfterEffectsTimeout({ nowMs: ports.runtime.nowMs(), taskStartedAtMs: state.taskStartedAtMs,
+      lastActivityAtMs: state.lastActivityAtMs, hardTimeoutMinutes: configuration.hardTimeoutMinutes }).kind === "hard_timeout";
+  const deadlineReason = "Claude managed Send reached its hard deadline after Enter; acceptance remains unverified. Do not resend.";
+  // Called under the terminal lock, after the final observation of this message.
+  const finishUncertain = (reason: string): "finished" => {
+    state.conversation = ports.authority.markAcceptanceUncertain({
+      conversation: state.conversation,
+      terminalControl,
+      reason
+    });
+    ports.presentation.emit({
+      kind: "submission_uncertain",
+      conversation: state.conversation,
+      deliveryReceipt: "enter_dispatched",
+      reason
+    });
+    return "finished";
+  };
   let temporaryObservationFailure = false;
   const result = await ports.authority.reconcileAcceptance({
     conversation: state.conversation,
@@ -840,29 +859,18 @@ async function reconcileDispatchedSubmission({
         });
         return "finished";
       }
-      return "pending";
+      return hardDeadlineReached() ? finishUncertain(deadlineReason) : "pending";
     },
     recover: (error) => {
       if (ports.authority.storeOperationTimeout(error)) {
         throw error;
       }
       if (state.executor.kind === "claude" && isTemporaryClaudeObservationError(error)) {
+        if (hardDeadlineReached()) return finishUncertain(deadlineReason);
         temporaryObservationFailure = true;
         return "continue";
       }
-      const reason = error instanceof Error ? error.message : String(error);
-      state.conversation = ports.authority.markAcceptanceUncertain({
-        conversation: state.conversation,
-        terminalControl,
-        reason
-      });
-      ports.presentation.emit({
-        kind: "submission_uncertain",
-        conversation: state.conversation,
-        deliveryReceipt: "enter_dispatched",
-        reason
-      });
-      return "finished";
+      return finishUncertain(error instanceof Error ? error.message : String(error));
     }
   });
   if (temporaryObservationFailure) {
