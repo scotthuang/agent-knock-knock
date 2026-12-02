@@ -6,6 +6,7 @@ import type { CallbackCliFacade } from "./callback-cli-adapter.js";
 import type { PreparedCallback, CallbackExecutionResult } from "./callback-outbox-service.js";
 import { redactString } from "./runtime-log.js";
 import { recordValue, nonBlankString } from "./value-guards.js";
+import { claudeBackgroundViewMessage, isClaudeBackgroundView, type ClaudeBackgroundView } from "./claude-background-view.js";
 
 /** Called under the Store/state transaction. A diagnostic never ends the Turn. */
 export function prepareDetectorNotification(input: {
@@ -23,17 +24,20 @@ export function prepareDetectorNotification(input: {
       ["pending", "failed"].includes(String(delivery?.status))) return { conversation, diagnostic };
   const observationUnavailable = nonBlankString(diagnostic.detail)?.startsWith("claude_acceptance_observation_unavailable:") === true;
   const acceptancePending = observationUnavailable || nonBlankString(diagnostic.detail)?.startsWith("claude_acceptance_confirmation_pending:") === true;
+  const view = isClaudeBackgroundView(diagnostic.background_view) ? diagnostic.background_view : undefined;
   const message = createMessage({
     conversation, from: executorForConversation(conversation).actor, to: "openclaw",
     type: "error", requiresResponse: false,
     body: (acceptancePending
       ? `AKK dispatched the task text and Enter for Turn ${turnIdForConversation(conversation)}, but cannot yet confirm Claude accepted it. `
       : `AKK cannot currently confirm the result of Turn ${turnIdForConversation(conversation)}. `) +
+      (view ? claudeBackgroundViewMessage(view) + " " : "") +
       (observationUnavailable ? "Claude observation is temporarily unavailable; this is not evidence that the process exited. " : "") +
       "The task may still be running or may already have finished. Monitoring continues; " +
       "AKK will send the final result when it can verify it. Do not resend the task just because this notice arrived.",
     metadata: { source: "terminal_bridge", reason: observationUnavailable ? "acceptance_observation_unavailable" : acceptancePending
-      ? "acceptance_confirmation_pending" : "completion_detection_unavailable" }
+      ? "acceptance_confirmation_pending" : view ? "claude_background_view" : "completion_detection_unavailable",
+      ...(view ? { background_view: view } : {}) }
   });
   const notified = { ...diagnostic, notification_message_id: message.id };
   const next = { ...conversation, native_session_takeover: {
@@ -58,20 +62,24 @@ export function prepareDetectorNotification(input: {
 }
 
 export function detectorDiagnostic(
-  input: { limitation?: string; fingerprint?: string },
+  input: { limitation?: string; fingerprint?: string; backgroundView?: ClaudeBackgroundView },
   existing: Record<string, unknown> | undefined,
   now: string
 ): Record<string, unknown> | undefined {
   if (input.limitation && input.fingerprint) {
+    // A previously reported reader outage cannot stand in for the first verified handoff.
+    const newlyIdentifiedView = input.backgroundView && !isClaudeBackgroundView(existing?.background_view);
+    const retainNotice = existing?.status === "limited" && !newlyIdentifiedView;
     return {
-      ...(existing?.status === "limited" && existing.notification_message_id
+      ...(retainNotice && existing.notification_message_id
         ? { notification_message_id: existing.notification_message_id } : {}),
-      ...(existing?.status === "limited" && existing.notification_duplicate === true
+      ...(retainNotice && existing.notification_duplicate === true
         ? { notification_duplicate: true } : {}),
       status: "limited",
       source: "terminal_completion_detector",
       fingerprint: input.fingerprint,
       detail: redactString(input.limitation).replace(/\s+/g, " ").trim().slice(0, 1000),
+      ...(input.backgroundView ? { background_view: input.backgroundView } : {}),
       observed_at: now
     };
   }
@@ -117,9 +125,11 @@ export function persistDetectorDiagnostic(input: {
   currentMessageId?: string;
   takeover?: Record<string, unknown>;
   limitation?: string;
+  backgroundView?: ClaudeBackgroundView;
   ports: Parameters<typeof deliverDetectorNotification>[1] & {
     state: { persistDetectorDiagnostic(input: {
       expectedConversationId: string; expectedMessageId?: string; limitation?: string; fingerprint?: string;
+      backgroundView?: ClaudeBackgroundView;
     }): { conversation: Conversation; diagnostic?: Record<string, unknown>; prepared?: PreparedCallback } };
     authority: { storeLeaseTimeout(error: unknown): { code: string; lockKind: string } | undefined };
     runtime: { sleep(ms: number): void };
@@ -153,6 +163,7 @@ export function persistDetectorDiagnostic(input: {
       expectedConversationId: state.conversation.conversation_id,
       expectedMessageId: currentMessageId,
       limitation,
+      backgroundView: input.backgroundView,
       fingerprint
     });
     if (persisted.diagnostic) {

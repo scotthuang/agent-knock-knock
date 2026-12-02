@@ -1,3 +1,4 @@
+import { claudeBackgroundViewMessage } from "./claude-background-view.js";
 // Invocation-scoped CLI composition for status reads and explicit reconciliation.
 import type { CodingAgentSessionProvider } from "./agent-session-provider.js";
 import { buildConversationTrace } from "./conversation-trace.js";
@@ -391,6 +392,7 @@ function terminalStatusWithListActivity(
     terminalStatus.durable_activity_reason ??
     "durable terminal activity evidence is unavailable";
   for (const [field, value] of Object.entries({
+    ...(observation.backgroundView ? { background_view: observation.backgroundView } : {}),
     screen_state: screenState,
     screen_reason: screenReason,
     native_identity_state: nativeIdentityState,
@@ -517,9 +519,9 @@ async function runManagedConversationStatus(
     result.terminal_screen = result.terminal_status.screen;
     result.about = managedConversationAbout(
       conversation, events, result.terminal_status);
-    result.limitations = result.terminal_status.reachable === false
-      ? ["terminal status unavailable"]
-      : [];
+    result.limitations = result.terminal_status.background_view
+      ? [claudeBackgroundViewMessage(result.terminal_status.background_view)]
+      : result.terminal_status.reachable === false ? ["terminal status unavailable"] : [];
   } else {
     result.limitations = ["terminal control metadata is unavailable"];
   }
@@ -591,6 +593,10 @@ async function terminalStatusContext(
   if (terminalConversation.agent === "codex") {
     return codexTerminalDescription(
       dependencies, facade, terminalConversation, terminalStatus, options);
+  }
+  if (terminalStatus.background_view) {
+    const message = claudeBackgroundViewMessage(terminalStatus.background_view);
+    return { confidence: "high", about: message, limitations: [message] };
   }
   const adapter = dependencies.observation.terminalAdapter(
     options, terminalConversation.agent);

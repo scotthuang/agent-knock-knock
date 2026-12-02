@@ -1,3 +1,4 @@
+import { ClaudeBackgroundViewError, type ClaudeBackgroundView } from "./claude-background-view.js";
 import { claudeTerminalObservationError, claudeTerminalWindowRole, normalizeClaudeAgentRows, readClaudeTerminalAgent, readClaudeTerminalAgents, readClaudeTerminalAgentsForDiscovery } from "./claude-terminal-agent-observation.js";
 import { isClaudeNativeConversationId, parseClaudeNativeConversationId } from "./claude-native-identity.js";
 import { isAuditedCodexPaginatedServerPair } from "./codex-lifecycle-compatibility.js";
@@ -16,6 +17,7 @@ import { createClaudeTerminalAgentAdapter, type ClaudeAgentRow } from
   "./claude-terminal-agent-adapter.js";
 import { detectClaudeTranscriptCompletion, detectClaudeTranscriptPendingApproval }
   from "./claude-local-transcript-provider.js";
+import { detectClaudeBackgroundContinuationCompletion } from "./claude-background-continuation.js";
 import {
   cleanProcessText,
   expandHome,
@@ -51,7 +53,7 @@ import {
 } from "./terminal-control-provider.js";
 import { StaticTerminalProcessSource, SystemTerminalProcessSource,
   type TerminalProcessSource } from "./terminal-process-source.js";
-import { isRecord, nonBlankString } from "./value-guards.js";
+import { isRecord, nonBlankString, recordValue } from "./value-guards.js";
 import { parseCodexNativeModelCatalog } from "./terminal-model-control-surface.js";
 import type { CodexModelControlAgentVersion } from "./terminal-model-control-profile.js";
 import type { CodexNativeModelCatalog } from "./terminal-model-control-contract.js";
@@ -110,7 +112,7 @@ export interface TerminalRuntimeCliAdapter {
   createProcessSource(): TerminalProcessSource;
   loadClaudeAgentRows(observation?: { required?: boolean; pid?: number }): ClaudeAgentRow[];
   loadClaudeAgentRowsForDiscovery(): Promise<ClaudeAgentRow[]>;
-  observeClaudeWindowRole(pid: number, cwd?: string): "background_view" | undefined;
+  observeClaudeWindowRole(pid: number, cwd?: string): ClaudeBackgroundView | undefined;
   createAgentRegistry(): TerminalAgentAdapterRegistry;
   createBridge(provider?: TerminalControlProvider,
     registry?: TerminalAgentAdapterRegistry): TerminalAgentBridge;
@@ -167,9 +169,7 @@ export function createTerminalRuntimeCliAdapter(
     createControlProviderRegistry, createControlProvider, createProcessSource,
     loadClaudeAgentRows, createAgentRegistry, createBridge,
     loadClaudeAgentRowsForDiscovery: () => claudeAgentRowsForDiscovery(input),
-    observeClaudeWindowRole: (pid: number, cwd?: string) => input.dependencies.loadClaudeAgentRows ||
-      input.dependencies.terminalProcessSource || input.dependencies.terminalControlProviderRegistry
-      ? undefined : claudeTerminalWindowRole(input.options, pid, cwd),
+    observeClaudeWindowRole: (pid: number, cwd?: string) => observedClaudeBackgroundView(input, pid, cwd),
     createAgentSessionProvider, createThreadLifecycleCandidateProvider,
     listActiveSessionsWithTerminalControl,
     agentVersionForRunningProcess: (agent: ExecutorKind, pid: number) =>
@@ -397,14 +397,43 @@ function terminalAgentRegistry(
           });
         },
         async detectDurableCompletion(request) {
-          return detectClaudeTranscriptCompletion(request, {
-            claudeHome: expandHome(input.options.claudeHome as string | undefined),
-            agentRows: claudeRequestAgentRows(input, request)
-          });
+          const claudeHome = expandHome(input.options.claudeHome as string | undefined);
+          let agentRows: ClaudeAgentRow[];
+          try {
+            agentRows = claudeRequestAgentRows(input, request);
+          } catch (error) {
+            const context = recordValue(request.context);
+            const pid = context?.pid;
+            if (typeof pid !== "number") throw error;
+            const view = observedClaudeBackgroundView(input, pid, request.cwd);
+            if (!view) throw error;
+            const evidence = acceptedClaudeTurnEvidence(request);
+            if (evidence) {
+              const completion = detectClaudeBackgroundContinuationCompletion(request, { claudeHome, acceptanceEvidence: evidence });
+              if (completion) return completion;
+            }
+            throw new ClaudeBackgroundViewError(view);
+          }
+          return detectClaudeTranscriptCompletion(request, { claudeHome, agentRows });
         }
       })
     ]
   });
+}
+
+/** Only an existing managed receipt can transfer read-only completion observation. */
+function acceptedClaudeTurnEvidence(request: TerminalDurableCompletionRequest): unknown {
+  const context = recordValue(request.context);
+  const conversation = recordValue(context?.conversation);
+  const takeover = recordValue(conversation?.native_session_takeover);
+  const receipt = recordValue(takeover?.terminal_bridge_submission);
+  if (!conversation || !["waiting_for_agent", "stalled"].includes(String(conversation.status)) ||
+      takeover?.terminal_bridge !== true || !receipt || receipt.status !== "agent_accepted" ||
+      !nonBlankString(takeover.terminal_bridge_message_id) || receipt.message_id !== takeover.terminal_bridge_message_id ||
+      receipt.turn_id !== conversation.turn_id || !nonBlankString(receipt.turn_id) ||
+      receipt.native_thread_id !== conversation.native_thread_id || !nonBlankString(receipt.native_thread_id) ||
+      receipt.executor_kind !== "claude" || receipt.request_hash !== request.requestHash) return undefined;
+  return receipt.acceptance_evidence;
 }
 
 /** Detached monitors carry their target in durable Turn context, not CLI selectors. */
@@ -515,26 +544,39 @@ async function verifyTerminalIdentity(
     assertPaginatedInteractionRuntime(runtime, agent, pid);
     return { terminalControl: provider.toControlRef(resolvedTerminal, terminalControl.capabilities) };
   }
-  const currentNativeIdentity = requiresNativeIdentity(runtime)
-    ? await input.identity.resolveCurrent({
-        agent,
-        pid,
-        cwd: snapshot.cwd ?? resolvedTerminal.route.currentPath,
-        preferredSessionId: preferredNativeSessionId(runtime),
-        allowedCompanionIdentity: runtime?.allowedPreMaterializationNativeIdentity,
-        allowedAdditionalIdentities: runtime?.allowedAdditionalNativeIdentities
-      })
-    : undefined;
-  input.identity.assertRuntime(
-    { runtime, currentIdentity: currentNativeIdentity, agent, pid });
-  assertExactClaudeAgentIdentity({
-    composition, adapter, agent, pid,
-    cwd: snapshot.cwd ?? resolvedTerminal.route.currentPath, runtime
-  });
+  const cwd = snapshot.cwd ?? resolvedTerminal.route.currentPath;
+  try {
+    const currentNativeIdentity = requiresNativeIdentity(runtime)
+      ? await input.identity.resolveCurrent({
+          agent,
+          pid,
+          cwd,
+          preferredSessionId: preferredNativeSessionId(runtime),
+          allowedCompanionIdentity: runtime?.allowedPreMaterializationNativeIdentity,
+          allowedAdditionalIdentities: runtime?.allowedAdditionalNativeIdentities
+        })
+      : undefined;
+    input.identity.assertRuntime(
+      { runtime, currentIdentity: currentNativeIdentity, agent, pid });
+    assertExactClaudeAgentIdentity({
+      composition, adapter, agent, pid,
+      cwd, runtime
+    });
+  } catch (error) {
+    // Only enrich an existing native-identity rejection, after the pane/process/workspace checks.
+    const view = agent === "claude" ? observedClaudeBackgroundView(input, pid, cwd) : undefined;
+    if (view) throw new ClaudeBackgroundViewError(view);
+    throw error;
+  }
   return {
     terminalControl: provider.toControlRef(resolvedTerminal,
       terminalControl.capabilities)
   };
+}
+
+function observedClaudeBackgroundView(input: CreateTerminalRuntimeCliAdapterInput, pid: number, cwd?: string): ClaudeBackgroundView | undefined {
+  return input.dependencies.loadClaudeAgentRows || input.dependencies.terminalProcessSource || input.dependencies.terminalControlProviderRegistry
+    ? undefined : claudeTerminalWindowRole(input.options, pid, cwd);
 }
 
 function assertPaginatedInteractionRuntime(runtime: TerminalRuntimeIdentity, agent: ExecutorKind, pid: number): void {

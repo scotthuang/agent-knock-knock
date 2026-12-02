@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { ClaudeBackgroundView } from "./claude-background-view.js";
 import { recoverTimedOutClaudeMonitor } from "./terminal-monitor-timeout-recovery.js";
 import { prepareDetectorNotification, detectorDiagnostic, sameDetectorDiagnostic } from "./terminal-monitor-diagnostic-notification.js";
 import { loadDeferredForegroundTransfer } from "./deferred-foreground-transfer.js";
@@ -807,6 +808,7 @@ class TerminalMonitorStateCliApplication {
     expectedConversationId: string;
     expectedMessageId?: string;
     limitation?: string;
+    backgroundView?: ClaudeBackgroundView;
     fingerprint?: string;
   }) {
     const storeDir = pathsForConversationDir(path.dirname(input.statePath))
@@ -844,6 +846,7 @@ class TerminalMonitorStateCliApplication {
       logPath: string;
       expectedMessageId?: string;
       limitation?: string;
+      backgroundView?: ClaudeBackgroundView;
       fingerprint?: string;
     },
     conversation: Conversation,
@@ -905,6 +908,7 @@ class TerminalMonitorStateCliApplication {
       event,
       terminal_bridge_message_id: input.expectedMessageId,
       detector_source: diagnostic.source,
+      ...(diagnostic.background_view ? { background_view: diagnostic.background_view } : {}),
       diagnostic_fingerprint: diagnostic.fingerprint,
       detail: diagnostic.status === "limited" ? diagnostic.detail : undefined
     });

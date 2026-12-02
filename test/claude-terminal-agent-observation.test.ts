@@ -137,10 +137,11 @@ test("reader errors remain observable while unrelated valid catalog rows survive
 
 test("background-window diagnostics use the invocation's unique configured root and never promote fixture metadata", async t => {
   const f = fixture(t), other = path.join(f.dir, "other-root");
-  Object.assign(f.registry, { parkedJobId: "private-job" }); f.save();
+  const view = { window_role: "background_view", foreground_pid: f.row.pid, job_id: "5ee7cc49" };
+  Object.assign(f.registry, { parkedJobId: view.job_id }); f.save();
   fs.cpSync(f.root, other, { recursive: true });
   await f.run(async () => {
-    assert.equal(f.runtime().observeClaudeWindowRole(f.row.pid, f.dir), "background_view");
+    assert.deepEqual(f.runtime().observeClaudeWindowRole(f.row.pid, f.dir), view);
     for (const key of ["processesJson", "terminalsJson", "terminalScreensJson", "claudeAgentsJson"]) {
       assert.equal(f.runtime({ [key]: [] }).observeClaudeWindowRole(f.row.pid, f.dir), undefined,
         "static fixtures never borrow real process metadata");
@@ -152,6 +153,6 @@ test("background-window diagnostics use the invocation's unique configured root 
   });
   await f.run(async () => {
     assert.equal(f.runtime().observeClaudeWindowRole(f.row.pid, f.dir), undefined, "duplicate roots are ambiguous");
-    assert.equal(f.runtime({ claudeHome: f.root }).observeClaudeWindowRole(f.row.pid, f.dir), "background_view");
+    assert.deepEqual(f.runtime({ claudeHome: f.root }).observeClaudeWindowRole(f.row.pid, f.dir), view);
   }, { AKK_NATIVE_CLAUDE_CONFIG_DIRS: JSON.stringify([f.root, other]) });
 });

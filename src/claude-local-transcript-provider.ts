@@ -1182,7 +1182,7 @@ function latestClaudeRootHumanPromptEntry(
   );
 }
 
-function isClaudeRootHumanPrompt(record: TranscriptRecord): boolean {
+export function isClaudeRootHumanPrompt(record: TranscriptRecord): boolean {
   const origin = isRecord(record.origin) ? record.origin.kind : undefined;
   return record.type === "user" &&
     (record.isMeta !== true || origin === "peer") &&
@@ -1914,6 +1914,28 @@ export function detectClaudeTranscriptAcceptance(
   return acceptanceEvidenceFromSnapshot(snapshot);
 }
 
+/** Re-read the exact accepted prompt and original pre-send file before following a continuation. */
+export function readAcceptedClaudeContinuationSource(request: TerminalDurableCompletionRequest,
+  options: { claudeHome?: string; acceptanceEvidence: unknown }) {
+  const receipt = validateTerminalSubmissionAcceptanceEvidence(options.acceptanceEvidence, {
+    source: "claude_transcript", nativeThreadId: request.sessionId ?? "", requestHash: request.requestHash ?? ""
+  });
+  const snapshot = readClaudeTranscriptTurnSnapshot(request, { claudeHome: options.claudeHome, agentRows: [] },
+    undefined, "durable_fallback", "text_and_hash", receipt.acceptanceId);
+  if (!snapshot) return undefined;
+  const observed = acceptanceEvidenceFromSnapshot(snapshot);
+  if (!observed) return undefined;
+  assertSameClaudeTranscriptAcceptance(receipt, observed, snapshot);
+  const prompt = matchingManagedPrompt(snapshot)!;
+  const tail = snapshot.records.slice(snapshot.records.indexOf(prompt) + 1);
+  const marker = tail.at(-1);
+  if (marker?.type !== "continued-in" || marker.sessionId !== snapshot.sessionId ||
+      tail.some(record => isClaudeRootHumanPrompt(record) || record.subtype === "turn_duration" ||
+        record.type === "assistant" && isRecord(record.message) && record.message.stop_reason === "end_turn") ||
+      tail.filter(record => record.type === "continued-in").length !== 1) return undefined;
+  return { anchor: snapshot.anchor, marker, receipt, sourceBytes: snapshot.observedEndOffsetBytes };
+}
+
 /**
  * Observe one user-explicit fallback request without persisting its raw text.
  * The immutable pre-send transcript byte anchor plus the SHA-256 request hash
@@ -2338,7 +2360,7 @@ function matchingManagedPrompt(
   return prompt;
 }
 
-function completionFromRecords(
+export function completionFromRecords(
   snapshot: Pick<ClaudeTranscriptTurnSnapshot, "records" | "sessionId" | "cwd" | "expectedRequestHash" | "expectedPromptText" | "expectedPromptUuid" | "transcriptFileId">,
   options: { requireVerifiableCompletionSignal?: boolean; allowClosedToolBatches?: boolean } = {}
 ): TerminalCompletionEvidence | undefined {
@@ -2875,7 +2897,7 @@ function pendingApprovalEvidence(
   };
 }
 
-function transcriptAnchorFromContext(context: unknown): ClaudeTranscriptAnchor | undefined {
+export function transcriptAnchorFromContext(context: unknown): ClaudeTranscriptAnchor | undefined {
   if (!isRecord(context)) {
     return undefined;
   }

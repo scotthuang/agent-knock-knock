@@ -1,3 +1,4 @@
+import { isClaudeBackgroundView } from "./claude-background-view.js";
 import { compactCodexRoutingHealth } from "./codex-routing-diagnostics.js";
 import { paginateHostList } from "./semantic-tool-list-budget.js";
 import { compactListV5Row, resolveHostListProjectionVersion } from "./semantic-tool-list-format.js";
@@ -247,6 +248,7 @@ function compactAkkListTerminal(
   const command = nonEmptyString(terminal.command);
   if (command) output.command = truncateText(command, 160);
 
+  if (terminal.agent === "claude" && isClaudeBackgroundView(terminal.background_view)) output.background_view = terminal.background_view;
   compactAkkListNested(output, "physical_send_readiness", terminal.physical_send_readiness,
     ["ready", "reason", "message"]);
   for (const name of ["managed_send_readiness", "thread_lifecycle_readiness"]) {

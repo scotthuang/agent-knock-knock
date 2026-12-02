@@ -1,4 +1,9 @@
 import test from "node:test";
+import { writeFileSync } from "node:fs";
+import { createClaudeBackgroundContinuationFixture } from "./support/claude-background-continuation.js";
+import { createTerminalRuntimeCliAdapter } from "../src/terminal-runtime-cli-adapter.js";
+import { TerminalAgentBridge } from "../src/terminal-agent-bridge.js";
+import { StaticTerminalControlProvider } from "../src/terminal-control-provider.js";
 import { claudeMonitorIncident } from "./support/claude-monitor-incident.js";
 import { claudeTerminalObservationError } from "../src/claude-terminal-agent-observation.js";
 import assert from "node:assert/strict";
@@ -2812,6 +2817,65 @@ for (const { taskDirectory, readerFailure } of [
     assert.equal(trace.includes("state.markStalled"), false);
   });
 }
+
+test("managed Claude monitor reports a background handoff, then settles the accepted original input once", async t => {
+  const f = createClaudeBackgroundContinuationFixture(t);
+  const receipt = { status: "agent_accepted", turn_id: "turn-1", message_id: "message-1",
+    executor_kind: "claude", native_thread_id: f.sessionId, request_hash: f.request.requestHash,
+    acceptance_evidence: f.acceptanceEvidence };
+  const takeover = { ...f.request.context.nativeTakeover, terminal_bridge: true,
+    terminal_bridge_message_id: receipt.message_id, terminal_bridge_submission: receipt };
+  const owner = conversation(takeover);
+  owner.executor = { ...owner.executor, kind: "claude", display_name: "Claude" };
+  owner.native_thread_id = f.sessionId;
+  const request = { ...f.request, context: { ...f.request.context, nativeTakeover: takeover, conversation: owner } };
+  const runtime = createTerminalRuntimeCliAdapter({ options: { claudeHome: f.claudeHome, listDiscoveryOnly: true },
+    dependencies: {}, completion: { detectExactBound: () => ({ handled: false }), loadCodexContexts: async () => [] },
+    identity: { resolveCurrent: async () => undefined, assertRuntime() {} }, workspace: { assertConfigured() {} } });
+  const bridge = new TerminalAgentBridge({ registry: runtime.createAgentRegistry(),
+    terminalProvider: new StaticTerminalControlProvider({ panes: [] }) });
+  const control: TerminalControlRef = { ...CONTROL, currentPath: f.cwd, capabilities: ["durable_completion"] };
+  const poll = () => bridge.monitorPoll({ agent: "claude", terminalControl: control, durableRequest: request });
+  receipt.status = "enter_dispatched";
+  assert.equal((await poll()).completion, undefined, "even a fully copied transcript cannot complete an unaccepted Turn");
+  receipt.status = "agent_accepted";
+  owner.status = "closed";
+  assert.equal((await poll()).completion, undefined, "a closed Turn cannot reacquire completion observation");
+  owner.status = "waiting_for_agent";
+  writeFileSync(f.successorTranscript, f.jsonl(f.targetRows.slice(0, 1)));
+  const trace: string[] = [], ports = fakePorts(trace, owner);
+  let polls = 0;
+  const advisories: unknown[] = [], finals: string[] = [];
+  ports.authority.poll = async () => {
+    assert.ok(++polls <= 6, "the already-finished original task must converge even if the job accepts later work");
+    if (polls === 3) writeFileSync(f.successorTranscript, f.jsonl(f.targetRows));
+    return { kind: "observed", poll: await poll() };
+  };
+  let previous: Record<string, unknown> | undefined;
+  ports.state.persistDetectorDiagnostic = input => {
+    const diagnostic = detectorDiagnostic(input, previous, new Date().toISOString());
+    previous = diagnostic;
+    if (diagnostic?.status === "limited") {
+      advisories.push(diagnostic.background_view);
+      diagnostic.notification_message_id = "notice-1";
+    }
+    if (diagnostic && isRecord(owner.native_session_takeover)) {
+      owner.native_session_takeover.terminal_bridge_detector_diagnostic = diagnostic;
+    }
+    return { conversation: owner, diagnostic };
+  };
+  const prepare = ports.callbacks.prepareCompletion;
+  ports.callbacks.prepareCompletion = input => {
+    finals.push(input.completion.text);
+    assert.equal(input.completion.metadata?.background_session_id, f.successor);
+    return prepare(input);
+  };
+  await runTerminalMonitor({ initialConversation: owner, expectedTerminalMessageId: receipt.message_id,
+    configuration: () => CONFIGURATION, lifecycle: { startedRecorded: true }, ports });
+  assert.deepEqual(advisories, [{ window_role: "background_view", foreground_pid: f.pid, job_id: f.jobId, worker_pid: f.workerPid }]);
+  assert.deepEqual(finals, ["Original build finished"]);
+  assert.equal(trace.filter(x => x === "callback.run").length, 1);
+});
 
 test("detector failure notifies without ending monitoring and recovery still delivers completion", async () => {
   const trace: string[] = [];

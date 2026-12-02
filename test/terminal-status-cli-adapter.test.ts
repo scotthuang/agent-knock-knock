@@ -774,6 +774,27 @@ test("completion context fallback filters, sorts, and aggregates every candidate
   assert.deepEqual(calls, ["newer", "missing-time"]);
 });
 
+test("Status shows the verified background job while keeping foreground input unavailable", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "akk-status-background-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const view = { window_role: "background_view" as const, job_id: "5ee7cc49", foreground_pid: 73001, worker_pid: 86911 };
+  const terminal: ResolvedTerminalConversation = { ...resolvedTerminal(),
+    conversationId: "terminal:v2:tmux:claude:status:0.0:73001", agent: "claude" };
+  const status: TerminalBridgeStatus = { ...terminalStatus(), agent: "claude", reachable: false,
+    activity_state: "unknown", screen_state: "unknown", approval_state: { scanned: false, blocked: false, approvable: false },
+    screen: {} };
+  const facade = createTerminalStatusCliFacade(dependencies({ marker: "B", events: [], storeDir: root, terminal,
+    terminalListObservation: async () => terminalStatusListObservationFromProjection({ terminal: {
+      activity_state: "unknown", activity_reason: "foreground identity unavailable" }, rawTerminal: {
+      agent: "claude", background_view: view, _terminal_status_snapshot: status }, watchActionAvailable: false })
+  }));
+  const output = JSON.parse((await runStatus(facade, {})).stdout);
+  assert.deepEqual(output.terminal_status.background_view, view);
+  assert.match(output.about, /background job 5ee7cc49.*worker PID 86911/u);
+  assert.equal(output.terminal_status.reachable, false);
+  assert.equal(output.terminal_status.approval_state.approvable, false);
+});
+
 test("non-Codex context preserves registry and reachable getter priority", async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "akk-status-claude-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

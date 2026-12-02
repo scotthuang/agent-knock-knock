@@ -1,4 +1,5 @@
 import { captureCodexStatusHistory } from "./codex-status-history-navigation.js";
+import { ClaudeBackgroundViewError, type ClaudeBackgroundView } from "./claude-background-view.js";
 import { captureCodexFullscreenStyledDraftFrame } from "./codex-fullscreen-composer-proof.js";
 import { isCodexPaginatedReadCandidate, isCodexPaginatedVersion } from "./codex-lifecycle-compatibility.js";
 import { terminalApprovalFingerprint } from "./terminal-approval-fingerprint.js";
@@ -243,6 +244,7 @@ export interface TerminalBridgeStatus {
   /** Owner-private cross-observer identity used for Monitor/Watch arbitration. */
   interaction_surface_id?: string;
   capability_limitation?: string;
+  background_view?: ClaudeBackgroundView;
 }
 
 export interface ResolvedTerminalConversation {
@@ -767,25 +769,7 @@ export class TerminalAgentBridge {
         now: this.now()
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return {
-        provider: terminalControl.kind,
-        target: terminalControl.target,
-        agent: adapter.agent,
-        reachable: false,
-        capabilities: adapter.capabilities,
-        activity_state: "unknown",
-        activity_reason: message,
-        screen_state: "unknown",
-        screen_reason: message,
-        approval_state: {
-          scanned: false,
-          blocked: false,
-          approvable: false,
-          reason: message
-        },
-        screen: { error: message }
-      };
+      return failedScreenStatus(adapter, terminalControl, error);
     }
   }
 
@@ -2233,8 +2217,8 @@ export class TerminalAgentBridge {
         : undefined;
     } catch (error) {
       durableError = error instanceof Error ? error.message : String(error);
+      if (error instanceof ClaudeBackgroundViewError) status = { ...status, background_view: error.background_view };
     }
-
     const screenCompletion = adapter.capabilities.screenCompletion &&
       options.terminalControl.capabilities.includes("screen_completion")
       ? inspection?.completion
@@ -2243,13 +2227,10 @@ export class TerminalAgentBridge {
       status.capability_limitation,
       durableError ? `durable completion failed: ${durableError}` : undefined,
       !adapter.capabilities.screenCompletion && !adapter.capabilities.durableCompletion
-        ? `${adapter.displayName} terminal completion detection is not supported`
-        : undefined
+        ? `${adapter.displayName} terminal completion detection is not supported` : undefined
     ].filter((value): value is string => Boolean(value));
     return {
-      status: limitations.length > 0
-        ? { ...status, capability_limitation: limitations.join("; ") }
-        : status,
+      status: limitations.length > 0 ? { ...status, capability_limitation: limitations.join("; ") } : status,
       inspection,
       durableCompletion,
       completion: durableCompletion ?? screenCompletion
@@ -2515,6 +2496,7 @@ function failedScreenStatus(
     target: terminalControl.target,
     agent: adapter.agent,
     reachable: false,
+    ...(error instanceof ClaudeBackgroundViewError ? { background_view: error.background_view } : {}),
     capabilities: adapter.capabilities,
     activity_state: "unknown",
     activity_reason: message,

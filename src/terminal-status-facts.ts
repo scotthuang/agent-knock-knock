@@ -1,3 +1,4 @@
+import { isClaudeBackgroundView, type ClaudeBackgroundView } from "./claude-background-view.js";
 // Data-only projections shared by status, list, and terminal command facades.
 import type {
   ActiveCodexProcess,
@@ -43,6 +44,7 @@ export interface TerminalStatusSummaryPorts {
 }
 
 export interface TerminalStatusListObservation {
+  backgroundView?: ClaudeBackgroundView;
   activityState: TerminalBridgeStatus["activity_state"];
   activityReason: string;
   screenState?: TerminalActivityState;
@@ -106,6 +108,8 @@ export function terminalStatusListObservationFromProjection(input: {
   return {
     activityState,
     activityReason,
+    ...(rawTerminal.agent === "claude" && isClaudeBackgroundView(rawTerminal.background_view)
+      ? { backgroundView: rawTerminal.background_view } : {}),
     screenState: terminalActivityState(terminal.screen_state) ??
       terminalActivityState(rawTerminal.screen_state) ??
       terminalActivityState(terminalStatus?.screen_state) ??

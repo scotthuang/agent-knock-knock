@@ -1,3 +1,4 @@
+import { isClaudeBackgroundView, claudeBackgroundViewMessage } from "./claude-background-view.js";
 import { recordValue } from "./value-guards.js";
 import { codexFolderTrustBlocked } from "./codex-folder-trust-surface.js";
 
@@ -116,7 +117,7 @@ function conversationUsage(row: Row): ConversationUsage {
 
 function knownDiscoveryBlocker(row: Row): boolean {
   const facts = withExactManagementFacts(row);
-  return ["conflict", "unavailable"].includes(String(facts.management_state)) ||
+  return isClaudeBackgroundView(facts.background_view) || ["conflict", "unavailable"].includes(String(facts.management_state)) ||
     Boolean(facts.management_conflict || facts.management_unavailable) ||
     ["conflict", "transferring"].includes(String(recordValue(facts.native_store_authority)?.state)) ||
     ["working", "busy", "active", "running", "waiting", "awaiting_approval", "exited"].includes(String(row.activity_state)) ||
@@ -212,6 +213,10 @@ function explainPhysicalReadiness(row: Row, usage: ConversationUsage): boolean {
 function explainClaudeManagedSendReadiness(row: Row, usage: ConversationUsage): boolean {
   const readiness = recordValue(row.managed_send_readiness);
   if (row.agent !== "claude" || readiness?.ready !== false) return false;
+  if (readiness.reason === "background_view") {
+    usage.next_steps.push("Use an ordinary foreground Claude session for new managed tasks.");
+    return true;
+  }
   usage.limitations.push("AKK cannot currently verify managed completion tracking for this Claude session.");
   usage.next_steps.push(typeof readiness.message === "string" ? readiness.message
     : "Check Status and the Claude reader, then refresh List and retry.");
@@ -221,6 +226,10 @@ function explainClaudeManagedSendReadiness(row: Row, usage: ConversationUsage): 
 
 function explainClaudeLifecycleReadiness(row: Row, usage: ConversationUsage): void {
   row = withExactManagementFacts(row);
+  if (row.agent === "claude" && isClaudeBackgroundView(row.background_view)) {
+    usage.limitations.push(claudeBackgroundViewMessage(row.background_view));
+    return;
+  }
   const readiness = recordValue(row.thread_lifecycle_readiness);
   if (row.agent !== "claude" || offered(row, "new_thread") || readiness?.ready !== false) return;
   usage.limitations.push("Starting or switching Claude threads is unavailable because the current idle process could not be verified.");

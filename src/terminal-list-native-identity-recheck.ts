@@ -1,3 +1,4 @@
+import type { ClaudeBackgroundView } from "./claude-background-view.js";
 import type { ActiveTerminalProcess } from "./terminal-agent-adapter.js";
 import type { TerminalNativeIdentityObservation } from "./terminal-binding-authority.js";
 import type { ClaudeIdentityRow } from "./terminal-dispatch-execution.js";
@@ -14,7 +15,7 @@ export interface TerminalListIdentityRecheck {
 export interface TerminalListNativeIdentitySnapshot {
   observation: TerminalNativeIdentityObservation;
   recheck?: TerminalListIdentityRecheck;
-  windowRole?: "background_view";
+  windowRole?: ClaudeBackgroundView;
   admission?: ClaudeTerminalAdmission;
   activityState?: "idle" | "working" | "waiting";
   agentVersion?: string;
@@ -24,7 +25,7 @@ export interface TerminalListNativeIdentitySnapshot {
 export function withClaudeListIdentityRecheck<Options extends TerminalListInventoryOptions>(input: {
   loadRows?(options: Options, observation: { required: true }): readonly ClaudeIdentityRow[] | Promise<readonly ClaudeIdentityRow[]>;
   loadTargetRows?(options: Options, pid: number): readonly ClaudeIdentityRow[] | Promise<readonly ClaudeIdentityRow[]>;
-  observeWindowRole?(options: Options, pid: number, cwd?: string): "background_view" | undefined;
+  observeWindowRole?(options: Options, pid: number, cwd?: string): ClaudeBackgroundView | undefined;
   observe(request: { options: Options; agent: "claude"; pid: number; cwd?: string;
     claudeAgentRows: readonly ClaudeIdentityRow[] }): Promise<TerminalNativeIdentityObservation>;
   project(request: Parameters<TerminalListInventoryPorts<Options>["projectTerminal"]>[0],
@@ -59,7 +60,7 @@ export async function observeClaudeListIdentitySnapshots(input: {
   discoveryOnly?: boolean;
   loadRows(): readonly ClaudeIdentityRow[] | Promise<readonly ClaudeIdentityRow[]>;
   loadTargetRows?(pid: number): readonly ClaudeIdentityRow[] | Promise<readonly ClaudeIdentityRow[]>;
-  observeWindowRole?(session: ActiveTerminalProcess): "background_view" | undefined;
+  observeWindowRole?(session: ActiveTerminalProcess): ClaudeBackgroundView | undefined;
   observe(session: ActiveTerminalProcess, rows: readonly ClaudeIdentityRow[]):
     Promise<TerminalNativeIdentityObservation>;
 }): Promise<Map<number, TerminalListNativeIdentitySnapshot>> {
@@ -117,13 +118,13 @@ export async function observeClaudeListIdentitySnapshots(input: {
 /** Display enrichment stays separate from the identity-retry transaction. */
 function annotateWindowRoles(sessions: readonly ActiveTerminalProcess[],
   snapshots: Map<number, TerminalListNativeIdentitySnapshot>,
-  observe?: (session: ActiveTerminalProcess) => "background_view" | undefined): void {
+  observe?: (session: ActiveTerminalProcess) => ClaudeBackgroundView | undefined): void {
   for (const session of sessions) {
     const snapshot = snapshots.get(session.pid)!;
     if (snapshot.observation.status === "resolved") continue;
     try {
       const role = observe?.(session);
-      if (role === "background_view") snapshot.windowRole = role;
+      if (role) snapshot.windowRole = role;
     } catch { /* Diagnostics failure never changes identity, actions or fallback guidance. */ }
   }
 }

@@ -1,3 +1,5 @@
+import { createClaudeBackgroundContinuationFixture } from "./support/claude-background-continuation.js";
+import { detectClaudeBackgroundContinuationCompletion } from "../src/claude-background-continuation.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -40,6 +42,51 @@ const STARTED_AT = "2026-07-24T02:00:00.000Z";
 const CAPTURED_AT = "2026-07-24T02:00:00.100Z";
 const PROMPT_AT = "2026-07-24T02:00:00.200Z";
 const COMPLETED_AT = "2026-07-24T02:00:00.400Z";
+
+test("accepted Claude continuation can settle only the original input even after the worker has accepted another", {
+  skip: process.platform === "win32"
+}, t => {
+  const f = createClaudeBackgroundContinuationFixture(t);
+  const observe = () => detectClaudeBackgroundContinuationCompletion(f.request, f);
+  const result = observe();
+  assert.equal(result?.text, "Original build finished");
+  assert.equal(result.metadata?.prompt_uuid, f.acceptanceEvidence.acceptanceId);
+  assert.equal(result.metadata?.background_job_id, f.jobId);
+  assert.equal(result.metadata?.session_id, f.sessionId);
+  assert.equal(result.metadata?.background_session_id, f.successor);
+
+  // The daemon's done is still present, and a later task has a perfectly valid end-turn.
+  fs.writeFileSync(f.successorTranscript, f.jsonl([f.targetRows[0], ...f.targetRows.slice(4)]));
+  assert.equal(observe(), undefined);
+  const changedPrompt = { ...f.targetRows[0], message: { role: "user", content: "Different request" } };
+  fs.writeFileSync(f.successorTranscript, f.jsonl([changedPrompt, ...f.targetRows.slice(1)]));
+  assert.equal(observe(), undefined, "matching UUID alone is insufficient without the inherited request hash");
+});
+
+test("Claude background completion refuses a conflicting worker, replaced process, unsafe evidence or ambiguous handoff", {
+  skip: process.platform === "win32"
+}, t => {
+  const f = createClaudeBackgroundContinuationFixture(t);
+  const observe = () => detectClaudeBackgroundContinuationCompletion(f.request, f);
+  const duplicate = path.join(path.dirname(f.workerRegistry), "9999999.json");
+  fs.copyFileSync(f.workerRegistry, duplicate);
+  assert.equal(observe(), undefined);
+  fs.unlinkSync(duplicate);
+  fs.writeFileSync(f.workerRegistry, JSON.stringify({ ...f.bg, procStart: "Sat Jan 1 00:00:00 2000" }));
+  assert.equal(observe(), undefined);
+  fs.writeFileSync(f.workerRegistry, JSON.stringify(f.bg));
+  fs.writeFileSync(f.jobManifest, JSON.stringify({ ...f.job, resumeSessionId: f.sessionId }));
+  assert.equal(observe(), undefined);
+  fs.writeFileSync(f.jobManifest, JSON.stringify(f.job));
+  fs.renameSync(f.successorTranscript, f.successorTranscript + ".saved");
+  fs.symlinkSync(f.successorTranscript + ".saved", f.successorTranscript);
+  assert.equal(observe(), undefined);
+  fs.unlinkSync(f.successorTranscript);
+  fs.renameSync(f.successorTranscript + ".saved", f.successorTranscript);
+  assert.equal(observe()?.outcome, "success");
+  fs.appendFileSync(f.originTranscript, f.jsonl([f.handoff]));
+  assert.equal(observe(), undefined);
+});
 
 test("Claude anchors bind the selected reader root and survive detached observation", (t) => {
   const selected = createFixture(t);

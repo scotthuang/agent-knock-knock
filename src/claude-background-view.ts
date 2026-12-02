@@ -1,0 +1,37 @@
+import { isRecord } from "./value-guards.js";
+
+/** Diagnostic evidence about a display window. These fields never identify a writable target. */
+export interface ClaudeBackgroundView {
+  window_role: "background_view";
+  foreground_pid: number;
+  job_id?: string;
+  worker_pid?: number;
+}
+
+export function isClaudeJobId(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{8}$/u.test(value);
+}
+
+function pid(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+export function isClaudeBackgroundView(value: unknown): value is ClaudeBackgroundView {
+  return isRecord(value) && value.window_role === "background_view" && pid(value.foreground_pid) &&
+    (value.job_id === undefined || isClaudeJobId(value.job_id)) &&
+    (value.worker_pid === undefined || isClaudeJobId(value.job_id) && pid(value.worker_pid) &&
+      value.worker_pid !== value.foreground_pid) &&
+    Object.keys(value).every(key => ["window_role", "foreground_pid", "job_id", "worker_pid"].includes(key));
+}
+
+export function claudeBackgroundViewMessage(view: ClaudeBackgroundView): string {
+  const job = view.job_id ? ` job ${view.job_id}` : " conversation";
+  const worker = view.worker_pid ? ` (worker PID ${view.worker_pid})` : "";
+  return `Claude window PID ${view.foreground_pid} displays a background${job}${worker}. Managed input requires an ordinary foreground session.`;
+}
+
+export class ClaudeBackgroundViewError extends Error {
+  constructor(readonly background_view: ClaudeBackgroundView) {
+    super(claudeBackgroundViewMessage(background_view));
+  }
+}

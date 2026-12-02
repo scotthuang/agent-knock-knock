@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import { utcProcessStart } from "./process-start.js";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { TestContext } from "node:test";
+import { captureClaudeTranscriptAnchor, detectClaudeTranscriptAcceptance } from "../../src/claude-local-transcript-provider.js";
+
+const uuid = (n: number) => `55ee7744-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+export function createClaudeBackgroundContinuationFixture(t: TestContext) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "akk-continued-in-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const claudeHome = path.join(root, ".claude"), cwd = path.join(root, "project"), pid = process.pid, workerPid = process.ppid;
+  const jobId = "55ee7744", successor = uuid(42), sessionId = uuid(1), version = "2.1.303", requestText = "Check build";
+  const requestHash = createHash("sha256").update(requestText).digest("hex");
+  const project = path.join(claudeHome, "projects", cwd.replace(/[^a-zA-Z0-9]/gu, "-"));
+  const jobDirectory = path.join(claudeHome, "jobs", jobId), sessions = path.join(claudeHome, "sessions");
+  for (const dir of [cwd, project, jobDirectory, sessions]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const originTranscript = path.join(project, sessionId + ".jsonl"), successorTranscript = path.join(project, successor + ".jsonl");
+  fs.writeFileSync(originTranscript, "", { mode: 0o600 });
+  const now = Date.now(), at = (ms: number) => new Date(now + ms).toISOString();
+  const agentRows = [{ pid, cwd, kind: "interactive", sessionId, status: "idle", startedAt: now, configDir: claudeHome, version }];
+  const anchor = captureClaudeTranscriptAnchor({ claudeHome, cwd, pid, sessionId, agentRows, now: new Date(at(100)) });
+  assert.ok(anchor);
+  const context = { pid, sessionId, nativeTakeover: { claude_transcript_anchor: anchor } };
+  const request = { sessionId, cwd, requestText, requestHash, startedAt: at(50), context };
+  const base = { sessionId, version, cwd, entrypoint: "cli", isSidechain: false };
+  const prompt = { ...base, type: "user", parentUuid: null, uuid: uuid(2), timestamp: at(200),
+    message: { role: "user", content: requestText } };
+  const jsonl = (rows: unknown[]) => rows.map(row => JSON.stringify(row) + "\n").join("");
+  fs.appendFileSync(originTranscript, jsonl([prompt]));
+  const acceptanceEvidence = detectClaudeTranscriptAcceptance(request, { claudeHome, agentRows });
+  assert.ok(acceptanceEvidence);
+  const handoff = { type: "continued-in", sessionId, continuedInSessionId: successor, timestamp: at(1050) };
+  fs.appendFileSync(originTranscript, jsonl([handoff]));
+  const fg = { ...agentRows[0], procStart: utcProcessStart(pid), pidDomain: process.platform, parkedJobId: jobId };
+  const bg = { kind: "bg", pid: workerPid, pidDomain: process.platform, cwd, version, sessionId: successor,
+    jobId, startedAt: now + 1100, status: "working", procStart: utcProcessStart(workerPid) };
+  const job = { backend: "daemon", interactiveLineage: true, createdAt: at(1000), firstTerminalAt: at(3000),
+    cwd, cliVersion: version, sessionId: successor, resumeSessionId: successor, state: "working" };
+  const originRegistry = path.join(sessions, pid + ".json"), workerRegistry = path.join(sessions, workerPid + ".json");
+  const jobManifest = path.join(jobDirectory, "state.json"), timeline = path.join(jobDirectory, "timeline.jsonl");
+  for (const [file, value] of [[originRegistry, fg], [workerRegistry, bg], [jobManifest, job]] as const) {
+    fs.writeFileSync(file, JSON.stringify(value), { mode: 0o600 });
+  }
+  fs.writeFileSync(timeline, jsonl([{ at: at(1100), state: "working" }, { at: at(3000), state: "done" },
+    { at: at(4000), state: "working" }]), { mode: 0o600 });
+  const target = { ...base, sessionId: successor }, rootPrompt = { ...prompt, sessionId: successor };
+  const message = { role: "assistant", stop_reason: "end_turn", id: uuid(5) };
+  const targetRows: Record<string, unknown>[] = [rootPrompt,
+    { ...target, type: "assistant", parentUuid: prompt.uuid, uuid: uuid(3), timestamp: at(2000),
+      message: { ...message, content: [{ type: "thinking", thinking: "private" }] } },
+    { ...target, type: "assistant", parentUuid: uuid(3), uuid: uuid(4), timestamp: at(2500),
+      message: { ...message, content: [{ type: "text", text: "Original build finished" }] } },
+    { ...target, type: "system", subtype: "turn_duration", parentUuid: uuid(4), uuid: uuid(6), timestamp: at(3050) },
+    { ...rootPrompt, parentUuid: uuid(6), uuid: uuid(7), timestamp: at(4000), message: { role: "user", content: "Start another build" } },
+    { ...target, type: "assistant", parentUuid: uuid(7), uuid: uuid(8), timestamp: at(5000),
+      message: { ...message, id: uuid(9), content: [{ type: "text", text: "Different task finished" }] } },
+    { ...target, type: "system", subtype: "turn_duration", parentUuid: uuid(8), uuid: uuid(10), timestamp: at(5050) }
+  ];
+  fs.writeFileSync(successorTranscript, jsonl(targetRows), { mode: 0o600 });
+  return { request, acceptanceEvidence, claudeHome, cwd, pid, workerPid, version, sessionId, successor, jobId, fg, bg, job,
+    originTranscript, successorTranscript, originRegistry, workerRegistry, jobManifest, timeline, targetRows, handoff, jsonl };
+}

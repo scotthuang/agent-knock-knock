@@ -1,5 +1,6 @@
 import { deliverDetectorNotification, persistDetectorDiagnostic } from "./terminal-monitor-diagnostic-notification.js";
 import { isTemporaryClaudeObservationError } from "./terminal-submission-facts.js";
+import type { ClaudeBackgroundView } from "./claude-background-view.js";
 import { continuesClaudeCompletionObservation, statusWithCompletionDeadline } from "./terminal-monitor-continuation-policy.js";
 import {
   executorForConversation,
@@ -212,6 +213,7 @@ export interface TerminalMonitorServicePorts {
       expectedConversationId: string;
       expectedMessageId?: string;
       limitation?: string;
+      backgroundView?: ClaudeBackgroundView;
       fingerprint?: string;
     }): {
       conversation: Conversation;
@@ -1086,8 +1088,10 @@ async function handleObservedPoll(
       input.ports.runtime.nowMs(), input.state, input.configuration)
     : input.poll.status;
   const sampledStatus = { ...input, terminalStatus };
+  const continuationProven = input.poll.durableCompletion?.metadata?.match === "claude_background_continuation";
   const diagnostic = persistDetectorDiagnostic({ ...sampledStatus,
-    limitation: stringValue(terminalStatus.capability_limitation) });
+    limitation: continuationProven ? undefined : stringValue(terminalStatus.capability_limitation),
+    backgroundView: terminalStatus.background_view });
   if (!diagnostic.proceed) {
     return "continue";
   }

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Claude List, Status and managed Turn notifications identify a verified background conversation and report its job and worker identifiers when available.
+- A managed Turn accepted before Claude moves the conversation to the background can deliver its final reply to the original controller. AKK verifies the transcript handoff, worker identity and the answer to the original input before settling the Turn.
+
 ## 0.16.26 / Pi 0.1.0-poc.34 / DeepSeek Harness 0.1.0-rc.40 — 2026-12-02
 
 - Support Codex CLI and app-server 0.173.0 for exact task Watches and reviewed terminal controls. Verified on dedicated macOS sessions with direct Send, one-time command approval, a blocking Plan-mode question and physical Send through tmux and Herdr. See the [compatibility review](docs/codex-0.173.0-compatibility.md).

@@ -1,3 +1,4 @@
+import type { ClaudeBackgroundView } from "../src/claude-background-view.js";
 import { createClaudeTerminalAgentAdapter, type ClaudeAgentRow } from "../src/claude-terminal-agent-adapter.js";
 import { createClaudeNativeConversationId } from "../src/claude-native-identity.js";
 import { exactClaudeTerminal } from "../src/claude-conversation-routing-identity.js";
@@ -2538,11 +2539,11 @@ test("Claude List rechecks one shared fresh reader snapshot before leaving exact
           assert.ok(snapshot, `${scenario.name}: no unbounded additional reader calls`);
           if (snapshot instanceof Error) throw snapshot;
           return snapshot;
-        }, claudeWindowRole: () => {
+        }, claudeWindowRole: (_options, pid) => {
           roleReads += 1;
           assert.equal(reads, 2, "display evidence follows the fresh retry");
           if (scenario.roleFails) throw new Error("diagnostic unavailable");
-          return scenario.role;
+          return scenario.role ? { window_role: scenario.role, foreground_pid: pid, job_id: "5ee7cc49", worker_pid: 86911 } : undefined;
         } });
     assert.equal(f.scan.summary.error, undefined, scenario.name);
     assert.equal(f.scan.terminalControlled.length, 2, scenario.name);
@@ -2557,6 +2558,12 @@ test("Claude List rechecks one shared fresh reader snapshot before leaving exact
       assert.deepEqual(observed.recheck, scenario.recheck
         ? { attempted: true, status: scenario.recheck } : undefined, scenario.name);
       assert.equal(observed.window_role, scenario.role, scenario.name);
+      if (scenario.role) {
+        assert.deepEqual(terminal.background_view, { window_role: scenario.role, foreground_pid: terminal.pid,
+          job_id: "5ee7cc49", worker_pid: 86911 });
+        assert.equal((terminal.managed_send_readiness as Record<string, unknown>).ready, false);
+        assert.equal((terminal.thread_lifecycle_readiness as Record<string, unknown>).reason, "background_view");
+      }
       assert.equal(terminal.native_agent_session_id,
         scenario.result === "resolved" ? rows.find(row => row.pid === terminal.pid)?.sessionId : undefined,
         `${scenario.name}: only the fresh exact interactive identity can restore controls`);
@@ -2564,7 +2571,7 @@ test("Claude List rechecks one shared fresh reader snapshot before leaving exact
   }
   let codexRoleReads = 0;
   await createCodexRolloutListFixture(path.join(root, "codex"), "pending", true,
-    {}, "human-only", false, false, "❯ ", { claudeWindowRole: () => { codexRoleReads += 1; return "background_view"; } });
+    {}, "human-only", false, false, "❯ ", { claudeWindowRole: () => { codexRoleReads += 1; return undefined; } });
   assert.equal(codexRoleReads, 0, "Codex never probes Claude foreground metadata");
 });
 
@@ -2801,7 +2808,7 @@ async function createCodexRolloutListFixture(
     modelControlResidual?: "popup" | "bare" | "surface" | "unsafe";
     claudeReader?: () => readonly ClaudeIdentityRow[];
     claudeDiscoveryReader?: () => Promise<readonly ClaudeIdentityRow[]>;
-    claudeWindowRole?: () => "background_view" | undefined;
+    claudeWindowRole?: (_options: unknown, pid: number) => ClaudeBackgroundView | undefined;
     statusScreen?: () => string | undefined;
     statusError?: () => Error | undefined;
     providerActivity?: "idle" | "working";
