@@ -1,0 +1,98 @@
+{
+  "platform": "macOS arm64",
+  "evidence": "Isolated live terminal providers, private app-server and two dedicated threads. Only the direct-discovery result was substituted to force the terminal route.",
+  "checks": [
+    {
+      "transport": "tmux",
+      "host_version": "3.8",
+      "frontend": "0.173.0",
+      "backend": "0.173.0",
+      "native_status_thread_matches": true,
+      "task_text_writes": 1,
+      "exact_new_completed_turns": 1,
+      "exact_assistant_reply": true,
+      "backend_discovery_injected_empty": true
+    },
+    {
+      "transport": "herdr",
+      "host_version": "0.9.5",
+      "frontend": "0.173.0",
+      "backend": "0.173.0",
+      "native_status_thread_matches": true,
+      "task_text_writes": 1,
+      "exact_new_completed_turns": 1,
+      "exact_assistant_reply": true,
+      "backend_discovery_injected_empty": true
+    }
+  ],
+  "tui_observations": {
+    "default_composer": "exact_empty",
+    "unsent_synthetic_draft": "exact_draft",
+    "model_native_cli_reads": [
+      "gpt-6.2-sol medium",
+      "gpt-6.2-sol low"
+    ],
+    "permissions": {
+      "rows": 4,
+      "current": "Read Only",
+      "fullscreen_confirmation_recognized": true,
+      "confirmation_action": "Escape",
+      "activated_full_access": false
+    },
+    "local_folder_trust": {
+      "identified": true,
+      "action_taken": false
+    },
+    "custom_statusline": {
+      "source": "Codex upstream Python example with local, fixed synthetic labels; own MCP process",
+      "width": 200,
+      "zero_based_columns": {
+        "start": [
+          2,
+          8
+        ],
+        "center": [
+          95,
+          101
+        ],
+        "end": [
+          189,
+          195
+        ],
+        "between": [
+          2,
+          195
+        ]
+      },
+      "exact_physical_composer_granted": [
+        false,
+        false,
+        false,
+        false
+      ],
+      "expected_final_reply": true,
+      "native_accepted": true,
+      "result": {
+        "exactNativeId": true,
+        "completed": true,
+        "finalEqualsMarker": true,
+        "localCallbackCount": 1
+      },
+      "direct_submission": "one direct turn/start (no terminal input)"
+    },
+    "async_choice": {
+      "source": "rust-v0.173.0/codex-rs/tui/src/bottom_pane/async_questions/snapshots/codex_tui__bottom_pane__async_questions__tests__question_clipped_choice_rejected.snap",
+      "authority": "upstream fixture and regression; no real async question triggered",
+      "baseline_marker": "absent",
+      "candidate_marker": "ambiguous / clipped_question",
+      "authored_shown_text": "Scroll to read the entire option"
+    },
+    "unverified": [
+      "real async response",
+      "custom MCP payloads beyond fixed harmless text labels",
+      "physical /model or slash on arbitrary custom MCP status lines",
+      "third-party MCP layout identity",
+      "production sessions/channels"
+    ]
+  }
+}

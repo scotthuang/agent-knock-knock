@@ -1,6 +1,7 @@
 import { claudeUserExplicitReadiness } from "./claude-user-explicit-input-proof.js";
 import { isCodexPaginatedReadCandidate } from "./codex-lifecycle-compatibility.js";
 import { observeCodexPermissionSurface } from "./codex-permission-surface.js";
+import { codexClippedAsyncOptionNotice } from "./codex-async-question-adapter.js";
 import { codexFolderTrustPromptVisible } from "./codex-folder-trust-surface.js";
 import { createHash } from "node:crypto";
 import {
@@ -469,8 +470,7 @@ export function inspectCodexAsyncQuestionInputMode(
     /^ctrl…$/iu.test(normalized[index + 1] ?? "")
   );
   const clippedChoiceIndex = normalized.findIndex((line, index) =>
-    index > evidenceFloor &&
-    line === "Expand terminal to read the entire option"
+    index > evidenceFloor && codexClippedAsyncOptionNotice(line)
   );
   if (clippedFooterIndex >= 0 || clippedChoiceIndex >= 0) {
     return "ambiguous";

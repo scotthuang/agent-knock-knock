@@ -1164,6 +1164,7 @@ test("Codex 0.154 async questions preserve explicit Send input ownership", async
     ["expanded free text", expandedFreeText],
     ["narrow truncated editor", narrowTruncated],
     ["clipped option editor", clippedChoice],
+    ["scrollable clipped option editor", clippedChoice.replace("Expand terminal", "Scroll")],
     ["wrapped header and footer", wrappedHeader],
     ["remapped split footer", remappedSplitFooter],
     ["stale Composer before expanded editor", staleComposerThenExpanded],

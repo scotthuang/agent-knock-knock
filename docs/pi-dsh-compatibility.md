@@ -1,5 +1,12 @@
 # Pi and DeepSeek Harness connector compatibility
 
+## Codex CLI 0.173.0 — core 0.16.26
+
+Pi 0.1.0-poc.34 and DeepSeek Harness 0.1.0-rc.40 pin core 0.16.26 and use
+their existing `next` channels. The CLI and shared backend compatibility changes
+are supplied by that exact core. Both connectors retain their existing Host ranges.
+[Codex CLI 0.173.0 checks and limits](./codex-0.173.0-compatibility.md)
+
 ## Claude managed Send recovery and Watch reminders — core 0.16.25
 
 Pi 0.1.0-poc.33 and DeepSeek Harness 0.1.0-rc.39 pin core 0.16.25 on `next`.

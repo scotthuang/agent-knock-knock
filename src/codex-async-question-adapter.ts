@@ -24,7 +24,8 @@ export const CODEX_ASYNC_QUESTION_PROFILES: Readonly<Record<string, string>> =
     "0.167.0": "codex/0.167.0/request-user-input-async-v6",
     "0.169.0": "codex/0.169.0/request-user-input-async-v6",
     "0.170.0": "codex/0.170.0/request-user-input-async-v6",
-    "0.171.0": "codex/0.171.0/request-user-input-async-v6"
+    "0.171.0": "codex/0.171.0/request-user-input-async-v6",
+    "0.173.0": "codex/0.173.0/request-user-input-async-v7"
   });
 
 export const CODEX_ASYNC_QUESTION_LIMITS = Object.freeze({
@@ -782,12 +783,18 @@ function collapsedOpenBinding(
     ? "alt_up" : undefined;
 }
 
+/** Native notice when the selected choice has not been read in full. */
+export function codexClippedAsyncOptionNotice(text: string): boolean {
+  return text === "Expand terminal to read the entire option" ||
+    text === "Scroll to read the entire option";
+}
+
 function hasExpandedMarker(lines: readonly string[]): boolean {
   return lines.some((line) =>
     /^ {2}enter submit\b/u.test(line) ||
     /^ {2}\d+ of(?: \d+)?/u.test(line) ||
     /^ {2}(?:ente|ctrl)…\s*$/u.test(line) ||
-    /^ {2}Expand terminal to read the entire option\s*$/u.test(line)
+    line.startsWith("  ") && codexClippedAsyncOptionNotice(line.trim())
   );
 }
 
@@ -837,7 +844,7 @@ function parseExpanded(
   }
   if (footerStart < 0) {
     if (lines.some((line) =>
-      /^ {2}Expand terminal to read the entire option\s*$/u.test(line)
+      line.startsWith("  ") && codexClippedAsyncOptionNotice(line.trim())
     )) return { status: "ambiguous", reason: "clipped_question" };
     return hasExpandedMarker(lines)
       ? { status: "ambiguous", reason: "partial_or_unknown_surface" }
@@ -847,7 +854,7 @@ function parseExpanded(
   const footer = footerLines.map((line) => normalizeText(line)).join(" ");
   if (/\boption \d+\/\d+\b/iu.test(footer) ||
       lines.slice(Math.max(0, footerStart - 5), footerStart).some((line) =>
-        normalizeText(line) === "Expand terminal to read the entire option"
+        codexClippedAsyncOptionNotice(normalizeText(line))
       )) {
     return { status: "ambiguous", reason: "clipped_question" };
   }
@@ -1248,7 +1255,8 @@ function hasUnprovenOptionRendering(evidence: readonly NormalizedEvidence[], pro
     CODEX_ASYNC_QUESTION_PROFILES["0.167.0"],
     CODEX_ASYNC_QUESTION_PROFILES["0.169.0"],
     CODEX_ASYNC_QUESTION_PROFILES["0.170.0"],
-    CODEX_ASYNC_QUESTION_PROFILES["0.171.0"]
+    CODEX_ASYNC_QUESTION_PROFILES["0.171.0"],
+    CODEX_ASYNC_QUESTION_PROFILES["0.173.0"]
   ].includes(profile) &&
     evidence.some((source) => source.questions.some((question) =>
       question.modelOptions.some((label) => asyncQuestionRenderedTitle(label, profile) === undefined)));
@@ -1267,7 +1275,8 @@ function isFullscreenProfile(profile: string): boolean {
     profile === CODEX_ASYNC_QUESTION_PROFILES["0.167.0"] ||
     profile === CODEX_ASYNC_QUESTION_PROFILES["0.169.0"] ||
     profile === CODEX_ASYNC_QUESTION_PROFILES["0.170.0"] ||
-    profile === CODEX_ASYNC_QUESTION_PROFILES["0.171.0"];
+    profile === CODEX_ASYNC_QUESTION_PROFILES["0.171.0"] ||
+    profile === CODEX_ASYNC_QUESTION_PROFILES["0.173.0"];
 }
 
 function usesMacSymbolKeyHints(profile: string): boolean {
@@ -1278,7 +1287,8 @@ function usesMacSymbolKeyHints(profile: string): boolean {
     profile === CODEX_ASYNC_QUESTION_PROFILES["0.167.0"] ||
     profile === CODEX_ASYNC_QUESTION_PROFILES["0.169.0"] ||
     profile === CODEX_ASYNC_QUESTION_PROFILES["0.170.0"] ||
-    profile === CODEX_ASYNC_QUESTION_PROFILES["0.171.0"];
+    profile === CODEX_ASYNC_QUESTION_PROFILES["0.171.0"] ||
+    profile === CODEX_ASYNC_QUESTION_PROFILES["0.173.0"];
 }
 
 function usesMarkdownQuestionTitles(profile: string): boolean {
@@ -1288,7 +1298,8 @@ function usesMarkdownQuestionTitles(profile: string): boolean {
     profile === CODEX_ASYNC_QUESTION_PROFILES["0.167.0"] ||
     profile === CODEX_ASYNC_QUESTION_PROFILES["0.169.0"] ||
     profile === CODEX_ASYNC_QUESTION_PROFILES["0.170.0"] ||
-    profile === CODEX_ASYNC_QUESTION_PROFILES["0.171.0"];
+    profile === CODEX_ASYNC_QUESTION_PROFILES["0.171.0"] ||
+    profile === CODEX_ASYNC_QUESTION_PROFILES["0.173.0"];
 }
 
 /** Reviewed 0.164–0.167 and 0.169–0.171 render titles as Markdown. Only single-line plain text whose

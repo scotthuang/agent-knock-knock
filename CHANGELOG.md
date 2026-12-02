@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.16.26 / Pi 0.1.0-poc.34 / DeepSeek Harness 0.1.0-rc.40 — 2026-12-02
+
+- Support Codex CLI and app-server 0.173.0 for exact task Watches and reviewed terminal controls. Verified on dedicated macOS sessions with direct Send, one-time command approval, a blocking Plan-mode question and physical Send through tmux and Herdr. See the [compatibility review](docs/codex-0.173.0-compatibility.md).
+- Recognize the new scroll notice on clipped asynchronous options so an incomplete choice cannot be mistaken for the main input.
+- Pi `0.1.0-poc.34` and DeepSeek Harness `0.1.0-rc.40` pin core `0.16.26` on `next`.
+
 ## 0.16.25 / Pi 0.1.0-poc.33 / DeepSeek Harness 0.1.0-rc.39 — 2026-12-01
 
 - Claude managed Send recognizes the Composer footer with a context-usage percentage and follows verified tasks into subdirectories of their bound workspace. When a temporary reader failure delays acceptance, AKK keeps watching the original submission and can deliver its final result after recovery.
