@@ -1,10 +1,10 @@
 {
   "name": "@scotthuang/agent-knock-knock",
-  "version": "0.16.26",
+  "version": "0.16.27",
   "repository": "scotthuang/agent-knock-knock",
-  "commit": "3118808f575601a46fc83e70193b539a6f6b8534",
-  "asset": "scotthuang-agent-knock-knock-0.16.26.tgz",
-  "sha256": "09b619edc7768af5139c2d8ac51636f548abf5607760d466255a17715abfa5c9",
-  "bytes": 4084667,
-  "changelog": "Adds Codex CLI 0.173.0 compatibility for AKK."
+  "commit": "c6cf85ca97bbc578032e40b6fb7a849e7cb21cc9",
+  "asset": "scotthuang-agent-knock-knock-0.16.27.tgz",
+  "sha256": "1780096a0fa3522419f67899c0d92fc4a029f5fa2ba9e83beadf5d764258ae25",
+  "bytes": 4103193,
+  "changelog": "Follows verified Claude background handoffs and reports the final answer to the controller that submitted the original task."
 }
