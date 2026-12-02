@@ -1516,7 +1516,7 @@ test("persisted generic and legacy routes beat changed current routing", () => {
 });
 
 
-for (const detail of ["reader unavailable", "claude_acceptance_confirmation_pending: text and Enter dispatched", "background handoff pending"]) {
+for (const detail of ["reader unavailable", "claude_acceptance_confirmation_pending: text and Enter dispatched", "viewed job has no matching accepted handoff"]) {
 test(`detector uncertainty is saved in the advisory outbox once without ending the task: ${detail}`, () => {
   const h = createHarness();
   Object.assign(h.conversation, { callback_route: GENERIC_ROUTE });
@@ -1524,24 +1524,29 @@ test(`detector uncertainty is saved in the advisory outbox once without ending t
     conversation, diagnostic, statePath: STATE_PATH, logPath: LOG_PATH,
     prepare: input => h.service.prepareStallNotification(input)
   });
-  const view = { window_role: "background_view", foreground_pid: 51275, job_id: "5ee7cc49", worker_pid: 86911 };
+  const view = { window_role: "background_view" as const, foreground_pid: 51275, job_id: "5ee7cc49", worker_pid: 86911 };
   const notice = prepare(h.conversation, { status: "limited", fingerprint: "reader-missing", detail,
-    ...(detail === "background handoff pending" ? { background_view: view } : {}) });
+    ...(detail === "viewed job has no matching accepted handoff" ? { background_view: view } : {}) });
   assert.ok(notice.prepared);
   assert.equal(h.stored().status, "waiting_for_agent");
   const delivery = h.stored().callback_notification_delivery as Record<string, unknown>;
   assert.equal(delivery.kind, "completion_uncertain_notification");
   assert.equal(delivery.status, "pending");
   assert.match(String((delivery.message as { body: string }).body), /Monitoring continues/u);
-  if (detail === "background handoff pending") {
+  if (detail === "viewed job has no matching accepted handoff") {
     const changed = detectorDiagnostic({ limitation: detail, fingerprint: "handoff",
-      backgroundView: { window_role: "background_view", foreground_pid: 51275, job_id: "5ee7cc49", worker_pid: 86911 } },
+      backgroundView: view },
       { status: "limited", detail: "reader unavailable", notification_message_id: "reader-outage-1" }, NOW.toISOString());
     assert.ok(changed);
     assert.equal(changed.notification_message_id, undefined, "a generic earlier advisory did not disclose the handoff");
     assert.deepEqual(notice.prepared.message.metadata?.background_view, view);
     assert.equal(notice.prepared.message.metadata?.reason, "claude_background_view");
-    assert.match(notice.prepared.message.body, /background job 5ee7cc49 .*worker PID 86911/u);
+    assert.match(notice.prepared.message.body, /observed Claude window PID 51275 displaying a background job 5ee7cc49 .*worker PID 86911/u);
+    assert.doesNotMatch(notice.prepared.message.body, /moved work|handed off/u);
+    const laterHandoff = detectorDiagnostic({ limitation: "accepted handoff verified", fingerprint: "proved",
+      backgroundView: view }, notice.diagnostic, NOW.toISOString());
+    assert.equal(laterHandoff?.notification_message_id, notice.diagnostic.notification_message_id,
+      "stronger evidence for the same job does not require a second advisory");
   }
   if (detail.startsWith("claude_acceptance")) {
     assert.match(String((delivery.message as { body: string }).body), /dispatched the task text and Enter.*cannot yet confirm Claude accepted/u);

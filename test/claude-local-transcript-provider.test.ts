@@ -96,8 +96,16 @@ test("an exited background worker requires the exact finished daemon manifest an
   const completedJob = { ...f.job, state: "done" };
   fs.unlinkSync(f.workerRegistry);
   fs.writeFileSync(f.jobManifest, JSON.stringify(completedJob));
+  const emptyJob = path.join(f.claudeHome, "jobs", "01234567");
+  fs.mkdirSync(emptyJob, { mode: 0o700 });
   const completed = observe();
-  assert.equal(completed?.status, "completed");
+  assert.equal(completed?.status, "completed", "an unrelated empty job directory cannot claim this UUID");
+  const otherManifest = path.join(emptyJob, "state.json");
+  fs.writeFileSync(otherManifest, JSON.stringify({ ...completedJob, daemonShort: "01234567" }), { mode: 0o600 });
+  assert.equal(observe()?.status, "pending", "two manifests claiming the successor are ambiguous");
+  fs.writeFileSync(otherManifest, "{");
+  assert.equal(observe()?.status, "pending", "an unreadable candidate cannot be classified as an empty directory");
+  fs.unlinkSync(otherManifest);
   if (completed?.status !== "completed") assert.fail("missing exact continuation");
   assert.equal(completed.completion.text, "Original build finished");
   assert.equal(completed.completion.metadata?.background_worker_pid, undefined, "an exited worker has no live PID witness");
@@ -111,6 +119,28 @@ test("an exited background worker requires the exact finished daemon manifest an
   assert.ok(laterPrompt > 0);
   fs.writeFileSync(f.successorTranscript, f.jsonl([f.targetRows[0], ...f.targetRows.slice(laterPrompt)]));
   assert.equal(observe()?.status, "pending", "a later root's done and the daemon's done cannot stand in for this input's end-turn");
+});
+
+test("delayed observation settles the original background turn after a later handoff or worker restart", {
+  skip: process.platform === "win32"
+}, t => {
+  const f = createClaudeBackgroundContinuationFixture(t, "exited", "prewritten_notice");
+  const observe = () => detectClaudeBackgroundContinuationCompletion(f.request, { ...f, foregroundVerifiedDead: true });
+  const handoff = { ...f.handoff, sessionId: f.successor,
+    continuedInSessionId: "def00000-0000-4000-8000-000000000001", timestamp: f.at(6000) };
+  fs.appendFileSync(f.successorTranscript, f.jsonl([handoff]));
+  assert.equal(observe()?.text, "BG-CHECK-1202", "a subsequent task's handoff cannot obscure the original ending");
+  const nextPrompt = f.targetRows.findIndex(row => row.type === "user" && row.uuid !== f.acceptanceEvidence.acceptanceId &&
+    typeof (row.message as { content?: unknown }).content === "string");
+  assert.ok(nextPrompt > 0);
+  fs.writeFileSync(f.successorTranscript, f.jsonl([...f.targetRows.slice(0, nextPrompt), handoff, ...f.targetRows.slice(nextPrompt)]));
+  assert.equal(observe(), undefined, "a handoff inside the accepted turn still invalidates a single-hop completion");
+  fs.writeFileSync(f.successorTranscript, f.jsonl(f.targetRows));
+
+  fs.writeFileSync(f.workerRegistry, JSON.stringify({ ...f.bg, startedAt: Date.parse(f.at(4200)) }));
+  assert.equal(observe()?.text, "BG-CHECK-1202", "a worker born in a later turn does not determine the original turn's start");
+  fs.writeFileSync(f.jobManifest, JSON.stringify({ ...f.job, linkScanPath: f.originTranscript }));
+  assert.equal(observe(), undefined, "a later live worker cannot substitute for the original job's transcript identity");
 });
 
 test("a prewritten Claude startup notice cannot bridge a different task or change conversational ordering", {

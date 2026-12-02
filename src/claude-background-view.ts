@@ -27,7 +27,7 @@ export function isClaudeBackgroundView(value: unknown): value is ClaudeBackgroun
 export function claudeBackgroundViewMessage(view: ClaudeBackgroundView): string {
   const job = view.job_id ? ` job ${view.job_id}` : " conversation";
   const worker = view.worker_pid ? ` (worker PID ${view.worker_pid})` : "";
-  return `Claude window PID ${view.foreground_pid} displays a background${job}${worker}. Managed input requires an ordinary foreground session.`;
+  return `AKK observed Claude window PID ${view.foreground_pid} displaying a background${job}${worker}. Managed input requires an ordinary foreground session.`;
 }
 
 /** A verified background job indicates the foreground handed off work. Its result still needs attribution. */

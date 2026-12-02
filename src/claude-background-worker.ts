@@ -20,7 +20,15 @@ export function findClaudeContinuationJobId(configDir: string, sessionId: string
   if (names.length > 1024) return undefined;
   let match: string | undefined;
   for (const name of names) {
-    if (readJobManifest(configDir, name).sessionId !== sessionId) continue;
+    let manifest: Record<string, unknown>;
+    try { manifest = readJobManifest(configDir, name); }
+    catch (error) {
+      // A leftover empty job directory has no manifest claiming any session.
+      if ((error as NodeJS.ErrnoException).code === "ENOENT" &&
+          fs.readdirSync(path.join(configDir, "jobs", name)).length === 0) continue;
+      throw error;
+    }
+    if (manifest.sessionId !== sessionId) continue;
     if (match) return undefined;
     match = name;
   }
@@ -36,8 +44,9 @@ function readDaemonJob(configDir: string, target: DisplayedJob, expectedSessionI
   if (typeof job.createdAt !== "string" || !Number.isFinite(Date.parse(job.createdAt)) || typeof job.cliVersion !== "string") return undefined;
   return { sessionId: job.sessionId, version: job.cliVersion, jobCreatedAt: job.createdAt,
     ...(typeof job.firstTerminalAt === "string" ? { firstTerminalAt: job.firstTerminalAt } : {}),
-    ...(job.state === "done" && job.daemonShort === target.jobId && typeof job.linkScanPath === "string"
-      ? { terminalTranscript: job.linkScanPath } : {}) };
+    done: job.state === "done",
+    ...(job.daemonShort === target.jobId && typeof job.linkScanPath === "string"
+      ? { manifestTranscript: job.linkScanPath } : {}) };
 }
 
 function verifyWorkerProcess(pid: number, row: Record<string, unknown>) {

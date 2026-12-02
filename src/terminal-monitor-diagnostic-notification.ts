@@ -6,7 +6,7 @@ import type { CallbackCliFacade } from "./callback-cli-adapter.js";
 import type { PreparedCallback, CallbackExecutionResult } from "./callback-outbox-service.js";
 import { redactString } from "./runtime-log.js";
 import { recordValue, nonBlankString } from "./value-guards.js";
-import { claudeBackgroundContinuationMessage, isClaudeBackgroundView, type ClaudeBackgroundView } from "./claude-background-view.js";
+import { claudeBackgroundViewMessage, isClaudeBackgroundView, type ClaudeBackgroundView } from "./claude-background-view.js";
 
 /** Called under the Store/state transaction. A diagnostic never ends the Turn. */
 export function prepareDetectorNotification(input: {
@@ -55,7 +55,7 @@ function detectorMessage(conversation: Conversation, diagnostic: Record<string, 
     body: (acceptancePending
       ? `AKK dispatched the task text and Enter for Turn ${turnIdForConversation(conversation)}, but cannot yet confirm Claude accepted it. `
       : `AKK cannot currently confirm the result of Turn ${turnIdForConversation(conversation)}. `) +
-      (view ? claudeBackgroundContinuationMessage(view) + " " : "") +
+      (view ? claudeBackgroundViewMessage(view) + " " : "") +
       (observationUnavailable ? "Claude observation is temporarily unavailable; this is not evidence that the process exited. " : "") +
       "The task may still be running or may already have finished. Monitoring continues; " +
       "AKK will send the final result when it can verify it. Do not resend the task just because this notice arrived.",
@@ -71,7 +71,7 @@ export function detectorDiagnostic(
   now: string
 ): Record<string, unknown> | undefined {
   if (input.limitation && input.fingerprint) {
-    // A previously reported reader outage cannot stand in for the first verified handoff.
+    // A previously reported reader outage cannot stand in for the first observed background view.
     const newlyIdentifiedView = input.backgroundView && !isClaudeBackgroundView(existing?.background_view);
     const retainNotice = existing?.status === "limited" && !newlyIdentifiedView;
     return {

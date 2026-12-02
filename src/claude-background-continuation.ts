@@ -95,7 +95,7 @@ function orderWorkerStartupNotice(records: WorkerRecord[], source: AcceptedSourc
   return [...records.slice(0, index), ...records.slice(index + 1, parentIndex + 1), notice, ...records.slice(parentIndex + 1)];
 }
 
-function readWorkerTranscript(root: string, source: AcceptedSource, job: BackgroundJob) {
+function readWorkerTranscript(root: string, source: AcceptedSource, job: BackgroundJob, jobDone: number) {
   const { anchor } = source;
   const project = path.dirname(anchor.relative_path);
   const filename = job.sessionId + ".jsonl", projectRoot = path.join(root, "projects");
@@ -104,7 +104,10 @@ function readWorkerTranscript(root: string, source: AcceptedSource, job: Backgro
     entry.isDirectory() && fs.existsSync(path.join(projectRoot, entry.name, filename)));
   if (candidates.length !== 1 || candidates[0].name !== project) return undefined;
   const absoluteFile = path.join(projectRoot, project, filename);
-  if ((!job.worker || job.terminalTranscript !== undefined) && job.terminalTranscript !== absoluteFile) return undefined;
+  if (!job.worker && !job.done) return undefined;
+  // A worker which started after the first completion cannot vouch for the earlier writer.
+  const needsManifestPath = !job.worker || job.worker.startedAt > jobDone || (job.done && job.manifestTranscript !== undefined);
+  if (needsManifestPath && job.manifestTranscript !== absoluteFile) return undefined;
   const artifact = readOwnedClaudeArtifact(root, ["projects", project, filename], 64 * 1024 * 1024, true);
   const records = orderClaudePrewrittenAttachments(recordsFromJsonl(artifact.text));
   return { records: orderWorkerStartupNotice(records, source, job.sessionId), filename: absoluteFile, stat: artifact.stat };
@@ -112,26 +115,27 @@ function readWorkerTranscript(root: string, source: AcceptedSource, job: Backgro
 
 function readWorkerTurn(root: string, source: AcceptedSource, job: BackgroundJob, jobDone: number) {
   const { receipt, anchor, marker } = source;
-  const transcript = readWorkerTranscript(root, source, job);
+  const transcript = readWorkerTranscript(root, source, job, jobDone);
   if (!transcript) return undefined;
   const { records, filename, stat } = transcript;
   const prompts = records.filter(row => row.uuid === receipt.acceptanceId), prompt = prompts[0];
-  if (prompts.length !== 1 || prompt.timestamp !== receipt.acceptedAt || prompt.version !== job.version ||
-      records.some(row => row.type === "continued-in")) return undefined;
+  if (prompts.length !== 1 || prompt.timestamp !== receipt.acceptedAt || prompt.version !== job.version) return undefined;
   const start = records.indexOf(prompt), next = records.slice(start + 1).find(isClaudeRootHumanPrompt);
   if (next && !(Date.parse(String(next.timestamp)) > jobDone)) return undefined;
+  const turn = records.slice(start, next ? records.indexOf(next) : undefined);
+  if (turn.some(row => row.type === "continued-in")) return undefined;
   const completion = completionFromRecords({
     records, sessionId: job.sessionId, cwd: anchor.cwd, expectedRequestHash: receipt.requestHash,
     expectedPromptUuid: receipt.acceptanceId, transcriptFileId: claudeTranscriptFileId(job.sessionId, `${stat.dev}:${stat.ino}`)
   }, { allowClosedToolBatches: true, requireVerifiableCompletionSignal: true });
   if (completion?.outcome !== "success") return undefined;
   const messageId = completion.metadata?.assistant_message_id;
-  const turn = records.slice(start, next ? records.indexOf(next) : undefined);
   const endings = turn.filter(row => row.type === "assistant" && isRecord(row.message) && row.message.stop_reason === "end_turn");
   if (endings.some(row => !isRecord(row.message) || row.message.id !== messageId)) return undefined;
   const final = endings.at(-1);
   const finalTime = Date.parse(String(final?.timestamp)), handoff = Date.parse(String(marker.timestamp));
-  if (!(finalTime >= handoff && finalTime <= jobDone && finalTime >= (job.worker?.startedAt ?? Date.parse(job.jobCreatedAt)) &&
+  const originalWorkerStart = job.worker && job.worker.startedAt <= jobDone ? job.worker.startedAt : Date.parse(job.jobCreatedAt);
+  if (!(finalTime >= handoff && finalTime <= jobDone && finalTime >= originalWorkerStart &&
       Date.parse(String(completion.timestamp)) >= finalTime)) return undefined;
   return { completion, filename, stat };
 }
@@ -166,7 +170,8 @@ export function acceptedClaudeTurnEvidence(request: TerminalDurableCompletionReq
 function sameJob(expected: BackgroundJob, other: BackgroundJob | undefined): boolean {
   return !!other && other.sessionId === expected.sessionId && other.version === expected.version &&
     other.jobCreatedAt === expected.jobCreatedAt && other.firstTerminalAt === expected.firstTerminalAt &&
-    other.terminalTranscript === expected.terminalTranscript && other.worker?.pid === expected.worker?.pid &&
+    other.done === expected.done && other.manifestTranscript === expected.manifestTranscript &&
+    other.worker?.pid === expected.worker?.pid &&
     other.worker?.startedAt === expected.worker?.startedAt && other.worker?.processStart === expected.worker?.processStart;
 }
 
