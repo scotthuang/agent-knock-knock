@@ -17,7 +17,7 @@ import { createClaudeTerminalAgentAdapter, type ClaudeAgentRow } from
   "./claude-terminal-agent-adapter.js";
 import { detectClaudeTranscriptCompletion, detectClaudeTranscriptPendingApproval }
   from "./claude-local-transcript-provider.js";
-import { detectClaudeBackgroundContinuationCompletion } from "./claude-background-continuation.js";
+import { acceptedClaudeTurnEvidence, detectClaudeBackgroundContinuationCompletion } from "./claude-background-continuation.js";
 import {
   cleanProcessText,
   expandHome,
@@ -419,21 +419,6 @@ function terminalAgentRegistry(
       })
     ]
   });
-}
-
-/** Only an existing managed receipt can transfer read-only completion observation. */
-function acceptedClaudeTurnEvidence(request: TerminalDurableCompletionRequest): unknown {
-  const context = recordValue(request.context);
-  const conversation = recordValue(context?.conversation);
-  const takeover = recordValue(conversation?.native_session_takeover);
-  const receipt = recordValue(takeover?.terminal_bridge_submission);
-  if (!conversation || !["waiting_for_agent", "stalled"].includes(String(conversation.status)) ||
-      takeover?.terminal_bridge !== true || !receipt || receipt.status !== "agent_accepted" ||
-      !nonBlankString(takeover.terminal_bridge_message_id) || receipt.message_id !== takeover.terminal_bridge_message_id ||
-      receipt.turn_id !== conversation.turn_id || !nonBlankString(receipt.turn_id) ||
-      receipt.native_thread_id !== conversation.native_thread_id || !nonBlankString(receipt.native_thread_id) ||
-      receipt.executor_kind !== "claude" || receipt.request_hash !== request.requestHash) return undefined;
-  return receipt.acceptance_evidence;
 }
 
 /** Detached monitors carry their target in durable Turn context, not CLI selectors. */

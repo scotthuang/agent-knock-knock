@@ -30,6 +30,13 @@ export function claudeBackgroundViewMessage(view: ClaudeBackgroundView): string 
   return `Claude window PID ${view.foreground_pid} displays a background${job}${worker}. Managed input requires an ordinary foreground session.`;
 }
 
+/** A verified background job indicates the foreground handed off work. Its result still needs attribution. */
+export function claudeBackgroundContinuationMessage(view: ClaudeBackgroundView): string {
+  const job = view.job_id ? ` job ${view.job_id}` : "";
+  const worker = view.worker_pid ? ` (worker PID ${view.worker_pid})` : "";
+  return `Claude moved work from foreground PID ${view.foreground_pid} to a background${job || " session"}${worker}. AKK is checking the result for this Turn.`;
+}
+
 export class ClaudeBackgroundViewError extends Error {
   constructor(readonly background_view: ClaudeBackgroundView) {
     super(claudeBackgroundViewMessage(background_view));

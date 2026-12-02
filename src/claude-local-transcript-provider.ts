@@ -3,7 +3,7 @@ import { hasClosedClaudeToolBatches } from "./claude-native-transcript-chain.js"
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { defaultClaudeHome, claudeTranscriptAnchorFingerprint,
+import { defaultClaudeHome, claudeTranscriptAnchorFingerprint, ClaudeTranscriptSampleChanged,
   type ClaudeTranscriptAnchor,
   claudeTranscriptFileId as transcriptFileId,
   resolveClaudeTranscriptHome, validatedClaudeConfigDir } from
@@ -42,6 +42,7 @@ import {
 
 const CLAUDE_TRANSCRIPT_ANCHOR_VERSION = 1;
 const CLAUDE_TRANSCRIPT_MAX_TURN_BYTES = 64 * 1024 * 1024;
+const PARTIAL_RECORD_WRITE_GRACE_MS = 30_000;
 const CLAUDE_SESSION_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const CLAUDE_TRANSCRIPT_VERSION_PATTERN =
@@ -258,6 +259,7 @@ interface ClaudeTranscriptTurnSnapshot {
   records: readonly TranscriptRecord[];
   transcriptFileId: string;
   observedEndOffsetBytes: number;
+  observedChangeTimeMs: number;
 }
 
 /** List exact, root-interactive Claude sessions from owner-private transcripts. */
@@ -890,7 +892,8 @@ export function captureClaudeHumanStartedActiveTaskAnchor(
       expectedPromptUuid: promptUuid,
       records,
       transcriptFileId: fileId,
-      observedEndOffsetBytes: before.size
+      observedEndOffsetBytes: before.size,
+      observedChangeTimeMs: before.ctimeMs
     };
     if (completionFromRecords(snapshot, {
       requireVerifiableCompletionSignal: false
@@ -1928,12 +1931,16 @@ export function readAcceptedClaudeContinuationSource(request: TerminalDurableCom
   assertSameClaudeTranscriptAcceptance(receipt, observed, snapshot);
   const prompt = matchingManagedPrompt(snapshot)!;
   const tail = snapshot.records.slice(snapshot.records.indexOf(prompt) + 1);
-  const marker = tail.at(-1);
-  if (marker?.type !== "continued-in" || marker.sessionId !== snapshot.sessionId ||
+  const markers = tail.filter(record => record.type === "continued-in");
+  const marker = markers[0];
+  if (markers.length !== 1 || marker.sessionId !== snapshot.sessionId ||
       tail.some(record => isClaudeRootHumanPrompt(record) || record.subtype === "turn_duration" ||
         record.type === "assistant" && isRecord(record.message) && record.message.stop_reason === "end_turn") ||
-      tail.filter(record => record.type === "continued-in").length !== 1) return undefined;
-  return { anchor: snapshot.anchor, marker, receipt, sourceBytes: snapshot.observedEndOffsetBytes };
+      tail.slice(tail.indexOf(marker) + 1).some(record => record.sessionId !== snapshot.sessionId ||
+        !["last-prompt", "cost-state"].includes(String(record.type)) ||
+        record.uuid !== undefined || record.parentUuid !== undefined || record.message !== undefined)) return undefined;
+  return { anchor: snapshot.anchor, marker, receipt, sourceBytes: snapshot.observedEndOffsetBytes,
+    sourceChangeTimeMs: snapshot.observedChangeTimeMs };
 }
 
 /**
@@ -2278,9 +2285,11 @@ function readClaudeTranscriptTurnSnapshot(
       readMode !== "live_monitor" &&
       !fileEndsWithNewline(opened.fd, opened.stat.size)
     ) {
-      throw new Error(
-        "Claude transcript ends with an incomplete JSONL record"
-      );
+      const message = "Claude transcript ends with an incomplete JSONL record";
+      // A writer may finish a line on the next poll. A long-abandoned partial file is still invalid.
+      const age = Date.now() - Math.trunc(opened.stat.mtimeMs);
+      if (age >= 0 && age < PARTIAL_RECORD_WRITE_GRACE_MS) throw new ClaudeTranscriptSampleChanged(message);
+      throw new Error(message);
     }
 
     const records = readCompleteJsonlRecords(
@@ -2290,9 +2299,9 @@ function readClaudeTranscriptTurnSnapshot(
     );
     const stableStat = fs.fstatSync(opened.fd);
     if (!sameStableTranscriptFile(opened.stat, stableStat)) {
-      return unavailable(
-        "Claude transcript changed while dead-process completion was inspected"
-      );
+      const message = "Claude transcript changed while dead-process completion was inspected";
+      if (readMode !== "live_monitor") throw new ClaudeTranscriptSampleChanged(message);
+      return unavailable(message);
     }
     if (records.length === 0) {
       if (readMode === "live_monitor") return undefined;
@@ -2310,7 +2319,8 @@ function readClaudeTranscriptTurnSnapshot(
       expectedPromptText,
       ...(acceptedPromptUuid ? { expectedPromptUuid: acceptedPromptUuid } : {}),
       transcriptFileId: transcriptFileId(sessionId, fileIdentity),
-      observedEndOffsetBytes: opened.stat.size
+      observedEndOffsetBytes: opened.stat.size,
+      observedChangeTimeMs: opened.stat.ctimeMs
     };
   } finally {
     fs.closeSync(opened.fd);

@@ -9,11 +9,12 @@ import { captureClaudeTranscriptAnchor, detectClaudeTranscriptAcceptance } from 
 
 const uuid = (n: number) => `55ee7744-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-export function createClaudeBackgroundContinuationFixture(t: TestContext) {
+export function createClaudeBackgroundContinuationFixture(t: TestContext, foreground: "parked" | "exited" = "parked") {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "akk-continued-in-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const claudeHome = path.join(root, ".claude"), cwd = path.join(root, "project"), pid = process.pid, workerPid = process.ppid;
-  const jobId = "55ee7744", successor = uuid(42), sessionId = uuid(1), version = "2.1.303", requestText = "Check build";
+  const claudeHome = path.join(root, ".claude"), cwd = path.join(root, "project");
+  const pid = foreground === "exited" ? 2147483646 : process.pid, workerPid = process.ppid;
+  const jobId = "55ee7744", successor = uuid(42), sessionId = "aabbccdd-0000-4000-8000-000000000001", version = "2.1.303", requestText = "Check build";
   const requestHash = createHash("sha256").update(requestText).digest("hex");
   const project = path.join(claudeHome, "projects", cwd.replace(/[^a-zA-Z0-9]/gu, "-"));
   const jobDirectory = path.join(claudeHome, "jobs", jobId), sessions = path.join(claudeHome, "sessions");
@@ -35,14 +36,20 @@ export function createClaudeBackgroundContinuationFixture(t: TestContext) {
   assert.ok(acceptanceEvidence);
   const handoff = { type: "continued-in", sessionId, continuedInSessionId: successor, timestamp: at(1050) };
   fs.appendFileSync(originTranscript, jsonl([handoff]));
-  const fg = { ...agentRows[0], procStart: utcProcessStart(pid), pidDomain: process.platform, parkedJobId: jobId };
+  if (foreground === "exited") {
+    // Claude 2.1.303 appends display/accounting metadata after the transfer marker.
+    fs.appendFileSync(originTranscript, jsonl([{ type: "last-prompt", sessionId, lastPrompt: requestText }, { type: "cost-state", sessionId }]));
+  }
+  const fg = { ...agentRows[0], procStart: utcProcessStart(process.pid), pidDomain: process.platform, parkedJobId: jobId };
   const bg = { kind: "bg", pid: workerPid, pidDomain: process.platform, cwd, version, sessionId: successor,
     jobId, startedAt: now + 1100, status: "working", procStart: utcProcessStart(workerPid) };
   const job = { backend: "daemon", interactiveLineage: true, createdAt: at(1000), firstTerminalAt: at(3000),
-    cwd, cliVersion: version, sessionId: successor, resumeSessionId: successor, state: "working" };
+    cwd, cliVersion: version, sessionId: successor, resumeSessionId: successor, state: "working",
+    daemonShort: jobId, linkScanPath: successorTranscript };
   const originRegistry = path.join(sessions, pid + ".json"), workerRegistry = path.join(sessions, workerPid + ".json");
   const jobManifest = path.join(jobDirectory, "state.json"), timeline = path.join(jobDirectory, "timeline.jsonl");
-  for (const [file, value] of [[originRegistry, fg], [workerRegistry, bg], [jobManifest, job]] as const) {
+  if (foreground === "parked") fs.writeFileSync(originRegistry, JSON.stringify(fg), { mode: 0o600 });
+  for (const [file, value] of [[workerRegistry, bg], [jobManifest, job]] as const) {
     fs.writeFileSync(file, JSON.stringify(value), { mode: 0o600 });
   }
   fs.writeFileSync(timeline, jsonl([{ at: at(1100), state: "working" }, { at: at(3000), state: "done" },
@@ -60,7 +67,20 @@ export function createClaudeBackgroundContinuationFixture(t: TestContext) {
       message: { ...message, id: uuid(9), content: [{ type: "text", text: "Different task finished" }] } },
     { ...target, type: "system", subtype: "turn_duration", parentUuid: uuid(8), uuid: uuid(10), timestamp: at(5050) }
   ];
+  if (foreground === "exited") {
+    const tools = [1, 2].flatMap((step, i) => {
+      const call = uuid(20 + i * 2), id = "tool-" + step;
+      return [
+        { ...target, type: "assistant", parentUuid: i === 0 ? prompt.uuid : uuid(21), uuid: call, timestamp: at(1200 + i * 400),
+          message: { role: "assistant", id: uuid(30 + i), stop_reason: "tool_use", content: [{ type: "tool_use", id, name: "Bash", input: { command: "sleep 1" } }] } },
+        { ...target, type: "user", parentUuid: call, sourceToolAssistantUUID: call, uuid: uuid(21 + i * 2), timestamp: at(1500 + i * 400),
+          message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "OK" }] } }
+      ];
+    });
+    targetRows[1].parentUuid = uuid(23);
+    targetRows.splice(1, 0, ...tools);
+  }
   fs.writeFileSync(successorTranscript, jsonl(targetRows), { mode: 0o600 });
   return { request, acceptanceEvidence, claudeHome, cwd, pid, workerPid, version, sessionId, successor, jobId, fg, bg, job,
-    originTranscript, successorTranscript, originRegistry, workerRegistry, jobManifest, timeline, targetRows, handoff, jsonl };
+    originTranscript, successorTranscript, originRegistry, workerRegistry, jobManifest, timeline, targetRows, handoff, jsonl, at };
 }

@@ -671,7 +671,8 @@ class TerminalMonitorStateCliApplication {
             statePath: input.statePath,
             logPath: input.logPath,
             expectedConversationId: request.conversationId,
-            expectedMessageId: request.messageId
+            expectedMessageId: request.messageId,
+            probeContinuation: request.probeContinuation
           }) as Promise<MonitorVerifiedDeadResult>,
         run: (prepared, callbackOptions) =>
           this.#dependencies.callbacks.runPrepared(prepared, callbackOptions),

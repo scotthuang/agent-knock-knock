@@ -1,3 +1,4 @@
+import type { ClaudeBackgroundView } from "./claude-background-view.js";
 import type { Conversation } from "./protocol.js";
 import type {
   TerminalCompletionEvidence,
@@ -446,6 +447,8 @@ export type TerminalCompletionPreparation<Prepared> =
   | { claimed: false; conversation: Conversation; reason: string };
 
 export interface VerifiedDeadRecoveryResult<Prepared> {
+  backgroundView?: ClaudeBackgroundView;
+  observedCompletion?: TerminalCompletionEvidence;
   stalled: boolean;
   conversation: Conversation;
   reason: string;
@@ -568,10 +571,11 @@ export class TerminalDispatchRecoveryService<Prepared> {
     logPath: string;
     expectedConversationId: string;
     expectedMessageId?: string;
+    probeContinuation?: boolean;
   }): Promise<VerifiedDeadRecoveryResult<Prepared>> {
     return this.#ports.transaction.verifiedDead(
       request,
-      (context) => this.#recoverVerifiedDead(context)
+      (context) => this.#recoverVerifiedDead(context, request.probeContinuation === true)
     );
   }
 
@@ -606,7 +610,7 @@ export class TerminalDispatchRecoveryService<Prepared> {
   }
 
   async #recoverVerifiedDead(
-    context: VerifiedDeadRecoveryContext
+    context: VerifiedDeadRecoveryContext, probeContinuation: boolean
   ): Promise<VerifiedDeadRecoveryResult<Prepared>> {
     this.#ports.authority.assertBinding(context);
     if (!this.#ports.authority.basicAcceptedDispatch(context)) {
@@ -628,7 +632,7 @@ export class TerminalDispatchRecoveryService<Prepared> {
     if (processDecision.status !== "verified_dead") {
       return unchangedVerifiedDeadResult(context, processDecision.reason);
     }
-    return this.#recoverFromProof(context, persisted, processDecision.proof);
+    return this.#recoverFromProof(context, persisted, processDecision.proof, probeContinuation);
   }
 
   async #decideProcess(
@@ -668,7 +672,7 @@ export class TerminalDispatchRecoveryService<Prepared> {
   async #recoverFromProof(
     context: VerifiedDeadRecoveryContext,
     persisted: VerifiedDeadAgentAuthorityDecision,
-    proof: VerifiedDeadTerminalAgentProcessProof
+    proof: VerifiedDeadTerminalAgentProcessProof, probeContinuation: boolean
   ): Promise<VerifiedDeadRecoveryResult<Prepared>> {
     const stalledReason = "bound terminal agent process is verified dead";
     const evidenceId = verifiedDeadTerminalAgentProcessEvidenceId(proof);
@@ -685,11 +689,24 @@ export class TerminalDispatchRecoveryService<Prepared> {
       );
     }
     if (prior.status === "valid") {
+      if (probeContinuation) return unchangedVerifiedDeadResult(context, "bound_agent_process_death_deferred");
       return this.#resumePriorStall(context, persisted, prior, stalledReason);
     }
     const completion = decideVerifiedDeadAgentCompletion(
       await this.#ports.authority.durableCompletion(context)
     );
+    if (completion.action === "retry_observation") {
+      return unchangedVerifiedDeadResult<Prepared>(context, "claude_transcript_sample_changed");
+    }
+    if (completion.action === "observe_background") {
+      return { ...unchangedVerifiedDeadResult<Prepared>(context, "claude_background_continuation_pending"),
+        backgroundView: completion.backgroundView };
+    }
+    if (probeContinuation) {
+      return completion.action === "complete" && completion.completion.metadata?.match === "claude_background_continuation"
+        ? { ...unchangedVerifiedDeadResult<Prepared>(context, "claude_background_continuation_observed"), observedCompletion: completion.completion }
+        : unchangedVerifiedDeadResult(context, "bound_agent_process_death_deferred");
+    }
     if (completion.action === "complete") {
       const prepared = this.#ports.completion.prepareAfterStateRelease(
         context,

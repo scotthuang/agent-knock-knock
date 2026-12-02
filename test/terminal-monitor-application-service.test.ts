@@ -1,5 +1,5 @@
 import test from "node:test";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createClaudeBackgroundContinuationFixture } from "./support/claude-background-continuation.js";
 import { createTerminalRuntimeCliAdapter } from "../src/terminal-runtime-cli-adapter.js";
 import { TerminalAgentBridge } from "../src/terminal-agent-bridge.js";
@@ -51,7 +51,11 @@ import { isRecord } from "../src/value-guards.js";
 import { retireAbsentAsyncQuestionInSnapshot } from "../src/terminal-monitor-interaction-store.js";
 import { detectClaudeTranscriptAcceptance } from "../src/claude-local-transcript-provider.js";
 import { TerminalAcceptanceApplicationService } from "../src/terminal-acceptance-application-service.js";
-import { detectorDiagnostic } from "../src/terminal-monitor-diagnostic-notification.js";
+import { detectorDiagnostic, prepareDetectorNotification } from "../src/terminal-monitor-diagnostic-notification.js";
+import { createTerminalIdentityAuthorityCliAdapter } from "../src/terminal-identity-authority-cli-adapter.js";
+import { TerminalDispatchRecoveryService } from "../src/terminal-dispatch-recovery-service.js";
+import { terminalControlEvidence } from "../src/terminal-control-ref.js";
+import { verifiedDeadTerminalAgentProcessEvidenceId } from "../src/verified-dead-agent-policy.js";
 
 const CONTROL: TerminalControlRef = {
   kind: "tmux",
@@ -2875,6 +2879,120 @@ test("managed Claude monitor reports a background handoff, then settles the acce
   assert.deepEqual(advisories, [{ window_role: "background_view", foreground_pid: f.pid, job_id: f.jobId, worker_pid: f.workerPid }]);
   assert.deepEqual(finals, ["Original build finished"]);
   assert.equal(trace.filter(x => x === "callback.run").length, 1);
+});
+
+for (const transferred of [true, false]) test(transferred
+  ? "accepted Claude monitor survives foreground PID exit, reports its background job, and delivers just the original result"
+  : "accepted Claude monitor with no continuation issues its uncertainty notification before persisting verified-dead stall", {
+  skip: process.platform === "win32"
+}, async t => {
+  const f = createClaudeBackgroundContinuationFixture(t, "exited");
+  if (!transferred) writeFileSync(f.originTranscript, readFileSync(f.originTranscript, "utf8").split("\n")[0] + "\n");
+  const options = { claudeHome: f.claudeHome, listDiscoveryOnly: true };
+  const control: TerminalControlRef = { ...CONTROL, currentPath: f.cwd, capabilities: ["durable_completion"] };
+  const anchor = f.request.context.nativeTakeover.claude_transcript_anchor;
+  const processUuid = `claude-pid:${f.pid}:started:${anchor.agent_started_at_ms}`;
+  const receipt = { status: "agent_accepted", turn_id: "turn-1", message_id: "message-1", executor_kind: "claude",
+    native_thread_id: f.sessionId, request_hash: f.request.requestHash, acceptance_evidence: f.acceptanceEvidence };
+  let owner = conversation({ ...f.request.context.nativeTakeover, source_cwd: f.cwd, terminal_agent_pid: f.pid,
+    terminal_agent_process_uuid: processUuid, terminal_agent_session_id: f.sessionId, terminal_bridge_started_at: f.request.startedAt,
+    terminal_bridge_submission: receipt, terminal_bridge_request_text: f.request.requestText, terminal_bridge_request_hash: receipt.request_hash });
+  owner = { ...owner, workspace: f.cwd, gateway_method: "agent-knock-knock.callback", native_thread_id: f.sessionId,
+    executor: { ...owner.executor, kind: "claude", actor: "claude-code", display_name: "Claude" } };
+  const trace: string[] = [], ports = fakePorts(trace, owner);
+  const runtime = createTerminalRuntimeCliAdapter({ options, dependencies: {},
+    completion: { detectExactBound: () => ({ handled: false }), loadCodexContexts: async () => [] },
+    identity: { resolveCurrent: async () => undefined, assertRuntime() {} }, workspace: { assertConfigured() {} } });
+  // The read-only dead-process detector needs no mutable Store or lifecycle ports.
+  const identity = createTerminalIdentityAuthorityCliAdapter({ runtime: {} as never,
+    store: undefined as never, completion: undefined as never, authority: undefined as never, environment: undefined as never });
+  const bridge = new TerminalAgentBridge({ registry: runtime.createAgentRegistry(), terminalProvider: new StaticTerminalControlProvider({ panes: [] }) });
+  const fail = (): never => assert.fail("no stall or local completion should be written for a verified continuation");
+  const recovery = new TerminalDispatchRecoveryService<PreparedCallback>({
+    transaction: { verifiedDead: (_request, inspect) => inspect({ scope: {}, conversation: owner, terminalControl: control, messageId: receipt.message_id }),
+      localCompletion: fail },
+    authority: {
+      assertBinding() {}, basicAcceptedDispatch: () => true, assertAcceptedDispatch() {},
+      persistedDeath: () => ({ status: "absent" }), priorStall: () => ({ status: "absent" }), assertLocalCompletion: fail,
+      observeDeath: async () => ({ status: "verified_dead", proof: {
+        kind: "exact_pid_absent_from_complete_process_inventory", agent: "claude", pid: f.pid, process_uuid: processUuid,
+        conversation_id: owner.conversation_id, session_id: owner.session_id, turn_id: receipt.turn_id, binding_id: "binding-1",
+        binding_generation: 1, message_id: receipt.message_id, terminal_control: control,
+        terminal_endpoint: terminalControlEvidence(control), observed_at: f.at(1100) } }),
+      durableCompletion: ({ conversation }) => identity.observeDurableCompletionBeforeDeadStall({ options, conversation, terminalControl: control })
+    },
+    evidence: { ensureDeath: ({ proof }) => ({ proof, evidenceId: verifiedDeadTerminalAgentProcessEvidenceId(proof), recordedAt: proof.observed_at }),
+      ensureStall: () => trace.push("verified-dead stall") },
+    state: { save: (_context, conversation) => { owner = conversation; }, crashAfterStallEvents() {}, logDeath() {}, settleLocalCompletion: fail },
+    completion: { prepareAfterStateRelease: (_, completion) => ports.callbacks.prepareCompletion({ conversation: owner,
+      executor: owner.executor, terminalControl: control, terminalMessageId: receipt.message_id, completion, completionFingerprint: completion.id! }) }
+  });
+  const working = { ...f.job, firstTerminalAt: undefined };
+  writeFileSync(f.jobManifest, JSON.stringify(working));
+  writeFileSync(f.timeline, f.jsonl([{ at: f.at(1100), state: "working" }]));
+  writeFileSync(f.successorTranscript, f.jsonl(f.targetRows.slice(0, 2))); // The worker is still inside the first Bash call.
+  let polls = 0, deathObservations = 0;
+  ports.authority.poll = async () => {
+    assert.ok(++polls <= 6, "dead foreground must converge once the successor finishes");
+    if (polls === 3) {
+      writeFileSync(f.jobManifest, JSON.stringify({ ...f.job, state: "done" }));
+      writeFileSync(f.timeline, f.jsonl([{ at: f.at(1100), state: "working" }, { at: f.job.firstTerminalAt, state: "done" }]));
+      writeFileSync(f.successorTranscript, f.jsonl(f.targetRows));
+    }
+    const request = identity.terminalDurableRequestForConversation(owner, control);
+    return { kind: "observed", poll: await bridge.monitorPoll({ agent: "claude", terminalControl: control, durableRequest: request }) };
+  };
+  ports.callbacks.verifiedDead = async ({ conversationId, messageId, ...probe }) => {
+    deathObservations++;
+    return recovery.stallAcceptedForVerifiedDead({ storeDir: "/store", statePath: "/store/state.json", logPath: "/store/events.ndjson",
+      expectedConversationId: conversationId, expectedMessageId: messageId, ...probe });
+  };
+  ports.state.load = () => owner;
+  ports.state.persistActivity = input => owner = input.conversation;
+  ports.state.persistDetectorDiagnostic = input => {
+    const takeover = owner.native_session_takeover;
+    assert.ok(isRecord(takeover));
+    const prior = takeover.terminal_bridge_detector_diagnostic;
+    const diagnostic = detectorDiagnostic(input, isRecord(prior) ? prior : undefined, f.at(1800));
+    assert.ok(diagnostic);
+    takeover.terminal_bridge_detector_diagnostic = diagnostic;
+    const result = prepareDetectorNotification({ conversation: owner, diagnostic, statePath: "/store/state.json", logPath: "/store/events.ndjson",
+      prepare: ({ conversation, message }) => ({ callbackMessage: message, prepared: { outcome: "record_only", conversation, message } }) });
+    owner = result.conversation;
+    return result;
+  };
+  ports.callbacks.prepareCompletion = ({ completion, terminalMessageId }) => {
+    assert.equal(terminalMessageId, receipt.message_id);
+    assert.equal(completion.metadata?.prompt_uuid, f.acceptanceEvidence.acceptanceId);
+    owner = { ...owner, status: "idle" };
+    const prepared = fakePrepared(owner);
+    return { claimed: true, conversation: owner, prepared: { ...prepared, message: { ...prepared.message, body: completion.text } } };
+  };
+  const delivered: PreparedCallback["message"][] = [];
+  ports.callbacks.run = prepared => {
+    trace.push("delivered:" + prepared.message.type);
+    delivered.push(prepared.message);
+    return callbackResult(prepared.conversation);
+  };
+  const run = () => runTerminalMonitor({ initialConversation: owner, expectedTerminalMessageId: receipt.message_id,
+    configuration: () => CONFIGURATION, lifecycle: { startedRecorded: true }, ports });
+  await run();
+  assert.ok(deathObservations > 0, "the explicit complete-inventory death branch must run");
+  if (!transferred) {
+    assert.equal(owner.status, "stalled");
+    assert.deepEqual(delivered.map(m => [m.type, m.metadata?.reason]), [["error", "completion_detection_unavailable"]]);
+    assert.deepEqual(trace.filter(x => x === "delivered:error" || x === "verified-dead stall"), ["delivered:error", "verified-dead stall"]);
+    return;
+  }
+  const takeover = owner.native_session_takeover;
+  assert.ok(isRecord(takeover) && isRecord(takeover.terminal_bridge_detector_diagnostic));
+  assert.equal(takeover.terminal_bridge_detector_diagnostic.status, "recovered");
+  await run(); // A restarted monitor must not issue a second final callback.
+  assert.deepEqual(delivered.map(m => [m.turn_id, m.type]), [[receipt.turn_id, "error"], [receipt.turn_id, "done"]]);
+  assert.equal(delivered[0].metadata?.reason, "claude_background_view");
+  assert.deepEqual(delivered[0].metadata?.background_view, { window_role: "background_view", foreground_pid: f.pid, job_id: f.jobId, worker_pid: f.workerPid });
+  for (const expected of [f.jobId, String(f.workerPid)]) assert.ok(delivered[0].body.includes(expected));
+  assert.equal(delivered[1].body, "Original build finished");
 });
 
 test("detector failure notifies without ending monitoring and recovery still delivers completion", async () => {

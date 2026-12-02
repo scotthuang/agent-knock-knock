@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { ClaudeBackgroundView } from "./claude-background-view.js";
 import type { ExecutorKind } from "./executors.js";
 import type {
   TerminalControlEvidence,
@@ -139,11 +140,15 @@ export type AcceptedTurnDeadAgentStallDecision =
   | { status: "requires_deferred_transfer"; transferId: string };
 
 export type VerifiedDeadAgentCompletionObservation<T> =
+  | { status: "retryable" }
+  | { status: "background_pending"; backgroundView: ClaudeBackgroundView }
   | { status: "present"; completion: T }
   | { status: "absent" }
   | { status: "unverifiable"; reason: string };
 
 export type VerifiedDeadAgentCompletionDecision<T> =
+  | { action: "retry_observation" }
+  | { action: "observe_background"; backgroundView: ClaudeBackgroundView }
   | { action: "complete"; completion: T }
   | {
       action: "stall";
@@ -378,6 +383,10 @@ export function decideAcceptedTurnDeadAgentStall(
 export function decideVerifiedDeadAgentCompletion<T>(
   observation: VerifiedDeadAgentCompletionObservation<T>
 ): VerifiedDeadAgentCompletionDecision<T> {
+  if (observation.status === "retryable") return { action: "retry_observation" };
+  if (observation.status === "background_pending") {
+    return { action: "observe_background", backgroundView: observation.backgroundView };
+  }
   if (observation.status === "present") {
     return { action: "complete", completion: observation.completion };
   }

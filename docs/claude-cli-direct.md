@@ -97,11 +97,15 @@ checks. To start a new managed Turn, use an ordinary foreground conversation.
 
 If a **previously accepted managed Turn** moves to the background, its monitor
 can verify a read-only continuation. The source transcript must name the
-successor in a `continued-in` record. The parked job and live worker must
-match that successor, and the successor transcript must contain the original
-accepted input UUID and its own final answer. The monitor delivers that answer
-through the original Turn's callback. If any link is missing or ambiguous, the
-result remains unconfirmed. Later tasks in the same job have separate inputs.
+successor in a `continued-in` record. If the original process exits, the
+monitor and monitor reconciliation check that handoff before marking the Turn
+stalled. A pending handoff generates a notification with reason
+`claude_background_view` and the job ID and worker PID when verified.
+The monitor matches the daemon job to the full successor session ID and checks
+the successor transcript for the accepted input UUID and that input's own final
+answer. It delivers the verified result through the original Turn's callback.
+If the evidence is incomplete, the result remains unconfirmed. A later task in
+the same job cannot settle the original Turn.
 
 Missing, unsafe, malformed, stale or unreadable evidence does not become a
 background diagnosis. List retains the generic explanation that the current

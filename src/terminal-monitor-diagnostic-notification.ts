@@ -6,7 +6,7 @@ import type { CallbackCliFacade } from "./callback-cli-adapter.js";
 import type { PreparedCallback, CallbackExecutionResult } from "./callback-outbox-service.js";
 import { redactString } from "./runtime-log.js";
 import { recordValue, nonBlankString } from "./value-guards.js";
-import { claudeBackgroundViewMessage, isClaudeBackgroundView, type ClaudeBackgroundView } from "./claude-background-view.js";
+import { claudeBackgroundContinuationMessage, isClaudeBackgroundView, type ClaudeBackgroundView } from "./claude-background-view.js";
 
 /** Called under the Store/state transaction. A diagnostic never ends the Turn. */
 export function prepareDetectorNotification(input: {
@@ -22,23 +22,7 @@ export function prepareDetectorNotification(input: {
       diagnostic.notification_duplicate === true ||
       !isWaitingForAgentStatus(conversation.status) || !callbackExpectedForConversation(conversation) ||
       ["pending", "failed"].includes(String(delivery?.status))) return { conversation, diagnostic };
-  const observationUnavailable = nonBlankString(diagnostic.detail)?.startsWith("claude_acceptance_observation_unavailable:") === true;
-  const acceptancePending = observationUnavailable || nonBlankString(diagnostic.detail)?.startsWith("claude_acceptance_confirmation_pending:") === true;
-  const view = isClaudeBackgroundView(diagnostic.background_view) ? diagnostic.background_view : undefined;
-  const message = createMessage({
-    conversation, from: executorForConversation(conversation).actor, to: "openclaw",
-    type: "error", requiresResponse: false,
-    body: (acceptancePending
-      ? `AKK dispatched the task text and Enter for Turn ${turnIdForConversation(conversation)}, but cannot yet confirm Claude accepted it. `
-      : `AKK cannot currently confirm the result of Turn ${turnIdForConversation(conversation)}. `) +
-      (view ? claudeBackgroundViewMessage(view) + " " : "") +
-      (observationUnavailable ? "Claude observation is temporarily unavailable; this is not evidence that the process exited. " : "") +
-      "The task may still be running or may already have finished. Monitoring continues; " +
-      "AKK will send the final result when it can verify it. Do not resend the task just because this notice arrived.",
-    metadata: { source: "terminal_bridge", reason: observationUnavailable ? "acceptance_observation_unavailable" : acceptancePending
-      ? "acceptance_confirmation_pending" : view ? "claude_background_view" : "completion_detection_unavailable",
-      ...(view ? { background_view: view } : {}) }
-  });
+  const message = detectorMessage(conversation, diagnostic);
   const notified = { ...diagnostic, notification_message_id: message.id };
   const next = { ...conversation, native_session_takeover: {
     ...recordValue(conversation.native_session_takeover), terminal_bridge_detector_diagnostic: notified
@@ -59,6 +43,26 @@ export function prepareDetectorNotification(input: {
   return result.prepared
     ? { conversation: result.prepared.conversation, diagnostic: notified, prepared: result.prepared }
     : { conversation, diagnostic };
+}
+
+function detectorMessage(conversation: Conversation, diagnostic: Record<string, unknown>) {
+  const observationUnavailable = nonBlankString(diagnostic.detail)?.startsWith("claude_acceptance_observation_unavailable:") === true;
+  const acceptancePending = observationUnavailable || nonBlankString(diagnostic.detail)?.startsWith("claude_acceptance_confirmation_pending:") === true;
+  const view = isClaudeBackgroundView(diagnostic.background_view) ? diagnostic.background_view : undefined;
+  return createMessage({
+    conversation, from: executorForConversation(conversation).actor, to: "openclaw",
+    type: "error", requiresResponse: false,
+    body: (acceptancePending
+      ? `AKK dispatched the task text and Enter for Turn ${turnIdForConversation(conversation)}, but cannot yet confirm Claude accepted it. `
+      : `AKK cannot currently confirm the result of Turn ${turnIdForConversation(conversation)}. `) +
+      (view ? claudeBackgroundContinuationMessage(view) + " " : "") +
+      (observationUnavailable ? "Claude observation is temporarily unavailable; this is not evidence that the process exited. " : "") +
+      "The task may still be running or may already have finished. Monitoring continues; " +
+      "AKK will send the final result when it can verify it. Do not resend the task just because this notice arrived.",
+    metadata: { source: "terminal_bridge", reason: observationUnavailable ? "acceptance_observation_unavailable" : acceptancePending
+      ? "acceptance_confirmation_pending" : view ? "claude_background_view" : "completion_detection_unavailable",
+      ...(view ? { background_view: view } : {}) }
+  });
 }
 
 export function detectorDiagnostic(
