@@ -91,12 +91,21 @@ and submit Enter; the result must still be checked in the window because native
 acceptance and exact task completion are unproven. When Send is not offered,
 continue manually in the current window, or start an ordinary foreground
 conversation without attaching a background conversation, then refresh List.
-Restarting and reopening the same background conversation does not change its
-execution model. This is a display diagnosis only: AKK does not resolve the
-background job or worker, access daemon or claim sockets, add a background
-protocol delivery route, or promise exact background-task completion. The
-background-view marker neither grants physical Send authority nor blocks an
-otherwise valid physical input action.
+List and Status report a verified background view and the identifiers established
+for that view. Physical Send still requires the terminal's own input-safety
+checks. To start a new managed Turn, use an ordinary foreground conversation.
+
+If a **previously accepted managed Turn** moves to the background, its monitor
+can verify a read-only continuation. The source transcript must name the
+successor in a `continued-in` record. If the original process exits, the
+monitor and monitor reconciliation check that handoff before marking the Turn
+stalled. A pending handoff generates a notification with reason
+`claude_background_view` and the job ID and worker PID when verified.
+The monitor matches the daemon job to the full successor session ID and checks
+the successor transcript for the accepted input UUID and that input's own final
+answer. It delivers the verified result through the original Turn's callback.
+If the evidence is incomplete, the result remains unconfirmed. A later task in
+the same job cannot settle the original Turn.
 
 Missing, unsafe, malformed, stale or unreadable evidence does not become a
 background diagnosis. List retains the generic explanation that the current

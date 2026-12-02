@@ -1,3 +1,4 @@
+import type { ClaudeBackgroundView } from "./claude-background-view.js";
 // Infrastructure composition for terminal list discovery and selector projection.
 import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
@@ -253,7 +254,7 @@ export interface TerminalListDiscoveryPorts {
     observation: { required: true }): readonly ClaudeIdentityRow[];
   loadClaudeAgentRowsForDiscovery?(options: TerminalListCliOptions): Promise<readonly ClaudeIdentityRow[]>;
   loadClaudeAgentRowsForTarget?(options: TerminalListCliOptions, pid: number): readonly ClaudeIdentityRow[];
-  observeClaudeWindowRole?(options: TerminalListCliOptions, pid: number, cwd?: string): "background_view" | undefined;
+  observeClaudeWindowRole?(options: TerminalListCliOptions, pid: number, cwd?: string): ClaudeBackgroundView | undefined;
   createRuntimeTerminalAgentRegistry(
     options: TerminalListCliOptions
   ): TerminalAgentAdapterRegistry;
@@ -1105,13 +1106,14 @@ async function terminalControlledListEntry(
     native_agent_identity_observation: {
       status: nativeIdentityObservation.status,
       ...(nativeIdentityRecheck ? { recheck: nativeIdentityRecheck } : {}),
-      ...(nativeWindowRole ? { window_role: nativeWindowRole } : {}),
+      ...nativeWindowRole,
       ...(nativeIdentityObservation.status === "unavailable"
-        ? { reason: nativeIdentityObservation.reason }
+        ? { reason: nativeWindowRole ? "background_view" : nativeIdentityObservation.reason }
         : nativeIdentityObservation.status === "verified_absent"
           ? { evidence: nativeIdentityObservation.evidence }
           : {})
     },
+    ...(nativeWindowRole ? { background_view: nativeWindowRole } : {}),
     agent_version: agentVersion,
     native_thread_lifecycle: lifecycleCapability,
     native_inspection: nativeInspectionCapability,
@@ -1150,7 +1152,7 @@ async function terminalControlledListEntry(
     ...(physicalReadiness ? { physical_send_readiness: physicalReadiness } : {}),
     _native_identity_authority: {
       observation: { ...authorityNativeIdentityObservation,
-        ...(nativeWindowRole ? { window_role: nativeWindowRole } : {}),
+        ...nativeWindowRole,
         ...(nativeIdentityRecheck ? { recheck: nativeIdentityRecheck } : {}) },
       identity: authorityNativeAgentIdentity,
       lifecycle_binding_token: authorityLifecycleBindingToken

@@ -3,6 +3,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+/** A transcript sample overlapped a write. It cannot establish absence or completion. */
+export class ClaudeTranscriptSampleChanged extends Error {}
+
 export interface ClaudeTranscriptAnchor {
   schema_version: 1;
   session_id: string;

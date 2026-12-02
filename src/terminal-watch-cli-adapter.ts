@@ -1,3 +1,4 @@
+import { ClaudeBackgroundViewError, isClaudeBackgroundView } from "./claude-background-view.js";
 import { terminalWatchProcessEvidence } from "./terminal-watch-identity-evidence.js";
 import { DEFAULT_MONITOR_HARD_TIMEOUT_MINUTES, monitorMinutesToMs } from "./monitor-deadline-policy.js";
 import {
@@ -193,6 +194,9 @@ export function createTerminalWatchCliAdapter(
     const warnings: string[] = [];
     let anchor: PreparedUserExplicitFallbackWatch["anchor"];
     try {
+      if (!rawTerminal.agent_version && input.terminal.agent === "claude" && isClaudeBackgroundView(rawTerminal.background_view)) {
+        throw new ClaudeBackgroundViewError(rawTerminal.background_view);
+      }
       const agentVersion = requiredString(
         rawTerminal.agent_version,
         "running coding-agent version"

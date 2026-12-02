@@ -1,5 +1,6 @@
 import { deliverDetectorNotification, persistDetectorDiagnostic } from "./terminal-monitor-diagnostic-notification.js";
 import { isTemporaryClaudeObservationError } from "./terminal-submission-facts.js";
+import { claudeBackgroundContinuationMessage, type ClaudeBackgroundView } from "./claude-background-view.js";
 import { continuesClaudeCompletionObservation, statusWithCompletionDeadline } from "./terminal-monitor-continuation-policy.js";
 import {
   executorForConversation,
@@ -185,6 +186,8 @@ export type MonitorCompletionPreparation =
     };
 
 export interface MonitorVerifiedDeadResult {
+  observedCompletion?: TerminalCompletionEvidence;
+  backgroundView?: ClaudeBackgroundView;
   stalled: boolean;
   reason?: string;
   conversation: Conversation;
@@ -212,6 +215,7 @@ export interface TerminalMonitorServicePorts {
       expectedConversationId: string;
       expectedMessageId?: string;
       limitation?: string;
+      backgroundView?: ClaudeBackgroundView;
       fingerprint?: string;
     }): {
       conversation: Conversation;
@@ -304,6 +308,7 @@ export interface TerminalMonitorServicePorts {
       completionFingerprint: string;
     }): MonitorCompletionPreparation;
     verifiedDead(input: {
+      probeContinuation?: boolean;
       conversationId: string;
       messageId?: string;
     }): Promise<MonitorVerifiedDeadResult>;
@@ -1067,6 +1072,7 @@ interface ObservedPollInput extends SubmissionPhaseInput {
 }
 
 interface SampledPollInput extends ObservedPollInput {
+  verifiedDeadChecked?: boolean;
   terminalStatus: TerminalBridgeStatus;
   currentScreenFingerprint?: string;
 }
@@ -1078,16 +1084,36 @@ interface CompletionPollInput extends SampledPollInput {
   completionFingerprint?: string;
 }
 
+/** Diagnose an accepted handoff before attributing the missing foreground PID to a reader failure. */
+async function observeBackgroundBeforeDiagnostic(input: ObservedPollInput) {
+  const { poll, state, ports } = input;
+  if (poll.completion || !poll.status.capability_limitation || !continuesClaudeCompletionObservation(state.conversation)) {
+    return { poll, verifiedDeadChecked: false };
+  }
+  const observed = await ports.callbacks.verifiedDead({ conversationId: state.conversation.conversation_id,
+    messageId: input.currentMessageId, probeContinuation: true });
+  if (observed.observedCompletion) {
+    return { poll: { ...poll, completion: observed.observedCompletion, durableCompletion: observed.observedCompletion }, verifiedDeadChecked: true };
+  }
+  if (observed.backgroundView) {
+    return { poll: { ...poll, status: { ...poll.status, background_view: observed.backgroundView,
+      capability_limitation: claudeBackgroundContinuationMessage(observed.backgroundView) } }, verifiedDeadChecked: true };
+  }
+  return { poll, verifiedDeadChecked: observed.reason !== "bound_agent_process_death_deferred" };
+}
+
 async function handleObservedPoll(
   input: ObservedPollInput
 ): Promise<"continue" | "finished"> {
+  const { poll, verifiedDeadChecked } = await observeBackgroundBeforeDiagnostic(input);
   const terminalStatus = continuesClaudeCompletionObservation(input.state.conversation)
-    ? statusWithCompletionDeadline(input.state.conversation, input.poll,
-      input.ports.runtime.nowMs(), input.state, input.configuration)
-    : input.poll.status;
-  const sampledStatus = { ...input, terminalStatus };
+    ? statusWithCompletionDeadline(input.state.conversation, poll, input.ports.runtime.nowMs(), input.state, input.configuration)
+    : poll.status;
+  const sampledStatus = { ...input, poll, terminalStatus, verifiedDeadChecked };
+  const continuationProven = poll.durableCompletion?.metadata?.match === "claude_background_continuation";
   const diagnostic = persistDetectorDiagnostic({ ...sampledStatus,
-    limitation: stringValue(terminalStatus.capability_limitation) });
+    limitation: continuationProven ? undefined : stringValue(terminalStatus.capability_limitation),
+    backgroundView: terminalStatus.background_view });
   if (!diagnostic.proceed) {
     return "continue";
   }
@@ -1110,7 +1136,7 @@ async function handleObservedPoll(
   if (interaction !== "proceed") {
     return interaction;
   }
-  const durable = input.poll.durableCompletion;
+  const durable = poll.durableCompletion;
   const durableFingerprint = durable
     ? terminalMonitorActivityFingerprint(JSON.stringify({
         text: durable.text,
@@ -1119,7 +1145,7 @@ async function handleObservedPoll(
         metadata: durable.metadata
       }))
     : undefined;
-  const completion = input.poll.completion;
+  const completion = poll.completion;
   const completionMetadata = isRecord(completion?.metadata)
     ? completion.metadata
     : {};
@@ -1844,7 +1870,7 @@ async function applyMonitorNextAction(
     ports.callbacks.run(prepared.prepared);
     return "finished";
   }
-  if (input.nextAction.kind === "verify_dead") {
+  if (input.nextAction.kind === "verify_dead" && !input.verifiedDeadChecked) {
     const dead = await ports.callbacks.verifiedDead({
       conversationId: state.conversation.conversation_id,
       messageId: currentMessageId

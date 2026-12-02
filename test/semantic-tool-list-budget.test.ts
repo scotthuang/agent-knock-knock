@@ -229,6 +229,20 @@ test("usage distinguishes supported future answers, pending question responses a
   assert.equal(question.available.includes("Continue the managed task"), false);
 });
 
+test("compact List keeps public background job evidence on every projection without granting managed input", () => {
+  const view = { window_role: "background_view", foreground_pid: 51275, job_id: "5ee7cc49", worker_pid: 86911 };
+  const row = { conversation_id: "terminal:v2:tmux:claude:fixture:0.0:51275", source: "terminal", agent: "claude",
+    available_actions: { status: { tool: "agent_knock_knock_status" } }, background_view: view,
+    managed_send_readiness: { ready: false, reason: "background_view" } };
+  for (const version of [4, 5]) {
+    const project = (r: Row) => (compactAkkListModelProjection({ conversations: [r] }, { listProjectionVersion: version }) as Row).conversations[0];
+    assert.deepEqual(project(row).background_view, view);
+    assert.deepEqual(project(row).managed_send_readiness, row.managed_send_readiness);
+    assert.deepEqual(project(row).available_actions, { status: true });
+    assert.equal(project({ ...row, background_view: { ...view, job_id: "../private" } }).background_view, undefined);
+  }
+});
+
 test("background-view advice requires positive Claude evidence and otherwise retains actionable uncertainty", () => {
   for (const agent of ["claude", "codex"]) for (const role of [undefined, "unknown", "background_view", true]) {
     const row = { conversation_id: `terminal:v2:tmux:${agent}:fixture:0.0:123`, source: "terminal", agent,

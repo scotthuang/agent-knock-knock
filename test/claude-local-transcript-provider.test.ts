@@ -1,3 +1,5 @@
+import { createClaudeBackgroundContinuationFixture } from "./support/claude-background-continuation.js";
+import { detectClaudeBackgroundContinuationCompletion, observeClaudeBackgroundContinuation } from "../src/claude-background-continuation.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -40,6 +42,125 @@ const STARTED_AT = "2026-07-24T02:00:00.000Z";
 const CAPTURED_AT = "2026-07-24T02:00:00.100Z";
 const PROMPT_AT = "2026-07-24T02:00:00.200Z";
 const COMPLETED_AT = "2026-07-24T02:00:00.400Z";
+
+test("accepted Claude continuation can settle only the original input even after the worker has accepted another", {
+  skip: process.platform === "win32"
+}, t => {
+  const f = createClaudeBackgroundContinuationFixture(t);
+  const observe = () => detectClaudeBackgroundContinuationCompletion(f.request, f);
+  const result = observe();
+  assert.equal(result?.text, "Original build finished");
+  assert.equal(result.metadata?.prompt_uuid, f.acceptanceEvidence.acceptanceId);
+  assert.equal(result.metadata?.background_job_id, f.jobId);
+  assert.equal(result.metadata?.session_id, f.sessionId);
+  assert.equal(result.metadata?.background_session_id, f.successor);
+
+  // The daemon's done is still present, and a later task has a perfectly valid end-turn.
+  fs.writeFileSync(f.successorTranscript, f.jsonl([f.targetRows[0], ...f.targetRows.slice(4)]));
+  assert.equal(observe(), undefined);
+  const changedPrompt = { ...f.targetRows[0], message: { role: "user", content: "Different request" } };
+  fs.writeFileSync(f.successorTranscript, f.jsonl([changedPrompt, ...f.targetRows.slice(1)]));
+  assert.equal(observe(), undefined, "matching UUID alone is insufficient without the inherited request hash");
+});
+
+test("Claude background completion refuses a conflicting worker, replaced process, unsafe evidence or ambiguous handoff", {
+  skip: process.platform === "win32"
+}, t => {
+  const f = createClaudeBackgroundContinuationFixture(t);
+  const observe = () => detectClaudeBackgroundContinuationCompletion(f.request, f);
+  const duplicate = path.join(path.dirname(f.workerRegistry), "9999999.json");
+  fs.copyFileSync(f.workerRegistry, duplicate);
+  assert.equal(observe(), undefined);
+  fs.unlinkSync(duplicate);
+  fs.writeFileSync(f.workerRegistry, JSON.stringify({ ...f.bg, procStart: "Sat Jan 1 00:00:00 2000" }));
+  assert.equal(observe(), undefined);
+  fs.writeFileSync(f.workerRegistry, JSON.stringify(f.bg));
+  fs.writeFileSync(f.jobManifest, JSON.stringify({ ...f.job, resumeSessionId: f.sessionId }));
+  assert.equal(observe(), undefined);
+  fs.writeFileSync(f.jobManifest, JSON.stringify(f.job));
+  fs.renameSync(f.successorTranscript, f.successorTranscript + ".saved");
+  fs.symlinkSync(f.successorTranscript + ".saved", f.successorTranscript);
+  assert.equal(observe(), undefined);
+  fs.unlinkSync(f.successorTranscript);
+  fs.renameSync(f.successorTranscript + ".saved", f.successorTranscript);
+  assert.equal(observe()?.outcome, "success");
+  fs.appendFileSync(f.originTranscript, f.jsonl([f.handoff]));
+  assert.equal(observe(), undefined);
+});
+
+test("an exited background worker requires the exact finished daemon manifest and the accepted input's own ending", {
+  skip: process.platform === "win32"
+}, t => {
+  const f = createClaudeBackgroundContinuationFixture(t, "exited");
+  const observe = () => observeClaudeBackgroundContinuation(f.request, { ...f, foregroundVerifiedDead: true });
+  const completedJob = { ...f.job, state: "done" };
+  fs.unlinkSync(f.workerRegistry);
+  fs.writeFileSync(f.jobManifest, JSON.stringify(completedJob));
+  const emptyJob = path.join(f.claudeHome, "jobs", "01234567");
+  fs.mkdirSync(emptyJob, { mode: 0o700 });
+  const completed = observe();
+  assert.equal(completed?.status, "completed", "an unrelated empty job directory cannot claim this UUID");
+  const otherManifest = path.join(emptyJob, "state.json");
+  fs.writeFileSync(otherManifest, JSON.stringify({ ...completedJob, daemonShort: "01234567" }), { mode: 0o600 });
+  assert.equal(observe()?.status, "pending", "two manifests claiming the successor are ambiguous");
+  fs.writeFileSync(otherManifest, "{");
+  assert.equal(observe()?.status, "pending", "an unreadable candidate cannot be classified as an empty directory");
+  fs.unlinkSync(otherManifest);
+  if (completed?.status !== "completed") assert.fail("missing exact continuation");
+  assert.equal(completed.completion.text, "Original build finished");
+  assert.equal(completed.completion.metadata?.background_worker_pid, undefined, "an exited worker has no live PID witness");
+  for (const conflict of [{ linkScanPath: f.originTranscript }, { daemonShort: "deadbeef" }, { sessionId: f.sessionId }]) {
+    fs.writeFileSync(f.jobManifest, JSON.stringify({ ...completedJob, ...conflict }));
+    assert.equal(observe()?.status, "pending");
+  }
+  fs.writeFileSync(f.jobManifest, JSON.stringify(completedJob));
+  const laterPrompt = f.targetRows.findIndex(row => row.type === "user" && row.uuid !== f.acceptanceEvidence.acceptanceId &&
+    typeof (row.message as { content?: unknown }).content === "string");
+  assert.ok(laterPrompt > 0);
+  fs.writeFileSync(f.successorTranscript, f.jsonl([f.targetRows[0], ...f.targetRows.slice(laterPrompt)]));
+  assert.equal(observe()?.status, "pending", "a later root's done and the daemon's done cannot stand in for this input's end-turn");
+});
+
+test("delayed observation settles the original background turn after a later handoff or worker restart", {
+  skip: process.platform === "win32"
+}, t => {
+  const f = createClaudeBackgroundContinuationFixture(t, "exited", "prewritten_notice");
+  const observe = () => detectClaudeBackgroundContinuationCompletion(f.request, { ...f, foregroundVerifiedDead: true });
+  const handoff = { ...f.handoff, sessionId: f.successor,
+    continuedInSessionId: "def00000-0000-4000-8000-000000000001", timestamp: f.at(6000) };
+  fs.appendFileSync(f.successorTranscript, f.jsonl([handoff]));
+  assert.equal(observe()?.text, "BG-CHECK-1202", "a subsequent task's handoff cannot obscure the original ending");
+  const nextPrompt = f.targetRows.findIndex(row => row.type === "user" && row.uuid !== f.acceptanceEvidence.acceptanceId &&
+    typeof (row.message as { content?: unknown }).content === "string");
+  assert.ok(nextPrompt > 0);
+  fs.writeFileSync(f.successorTranscript, f.jsonl([...f.targetRows.slice(0, nextPrompt), handoff, ...f.targetRows.slice(nextPrompt)]));
+  assert.equal(observe(), undefined, "a handoff inside the accepted turn still invalidates a single-hop completion");
+  fs.writeFileSync(f.successorTranscript, f.jsonl(f.targetRows));
+
+  fs.writeFileSync(f.workerRegistry, JSON.stringify({ ...f.bg, startedAt: Date.parse(f.at(4200)) }));
+  assert.equal(observe()?.text, "BG-CHECK-1202", "a worker born in a later turn does not determine the original turn's start");
+  fs.writeFileSync(f.jobManifest, JSON.stringify({ ...f.job, linkScanPath: f.originTranscript }));
+  assert.equal(observe(), undefined, "a later live worker cannot substitute for the original job's transcript identity");
+});
+
+test("a prewritten Claude startup notice cannot bridge a different task or change conversational ordering", {
+  skip: process.platform === "win32"
+}, t => {
+  const f = createClaudeBackgroundContinuationFixture(t, "exited", "prewritten_notice");
+  const [notice, ...rows] = f.targetRows;
+  const later = rows.find(row => row.type === "user" && row.uuid !== f.acceptanceEvidence.acceptanceId &&
+    typeof (row.message as { content?: unknown }).content === "string");
+  assert.ok(later);
+  const observe = () => observeClaudeBackgroundContinuation(f.request, { ...f, foregroundVerifiedDead: true });
+  assert.equal(observe()?.status, "completed", "pristine checked fixture must reach its own final answer");
+  for (const patch of [
+    { parentUuid: later.uuid }, { sessionId: f.sessionId }, { isSidechain: true },
+    { subtype: "turn_duration" }, { type: "assistant", message: { role: "assistant", content: "BG-CHECK-1202" } }
+  ]) {
+    fs.writeFileSync(f.successorTranscript, f.jsonl([{ ...notice, ...patch }, ...rows]));
+    assert.equal(observe()?.status, "pending", JSON.stringify(patch));
+  }
+});
 
 test("Claude anchors bind the selected reader root and survive detached observation", (t) => {
   const selected = createFixture(t);
@@ -3545,3 +3666,20 @@ function sha256(value: string): string {
 function isTestRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
+
+test("a partial source append after foreground exit defers the death decision until the transcript settles", {
+  skip: process.platform === "win32"
+}, t => {
+  const f = createClaudeBackgroundContinuationFixture(t, "exited");
+  const observe = () => observeClaudeBackgroundContinuation(f.request, { ...f, foregroundVerifiedDead: true });
+  const accounting = JSON.stringify({ type: "cost-state", sessionId: f.sessionId });
+  fs.appendFileSync(f.originTranscript, accounting.slice(0, -1));
+  assert.deepEqual(observe(), { status: "retryable" }, "an incomplete sample proves neither death of the task nor a handoff");
+  const old = new Date(Date.now() - 120_000);
+  fs.utimesSync(f.originTranscript, old, old);
+  assert.equal(observe(), undefined, "a permanently truncated sample cannot claim background observation or completion");
+  fs.appendFileSync(f.originTranscript, "}\n");
+  const result = observe();
+  assert.equal(result?.status, "completed");
+  if (result?.status === "completed") assert.equal(result.completion.metadata?.prompt_uuid, f.acceptanceEvidence.acceptanceId);
+});

@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, type Stats } from "node:fs";
 import path from "node:path";
+import { isClaudeJobId } from "./claude-background-view.js";
 import { validateClaudeNativeIdentity } from "./claude-native-identity.js";
 
 export interface ClaudeTerminalRegistryRow {
@@ -21,7 +22,7 @@ export type ClaudeTerminalRegistryObservation =
       | "sample_changed" | "process_observation_unavailable" };
 
 export type ClaudeTerminalWindowObservation =
-  | { state: "verified"; role: "background_view" | "ordinary" }
+  | { state: "verified"; role: "background_view" | "ordinary"; jobId?: string }
   | Exclude<ClaudeTerminalRegistryObservation, { state: "verified" }>;
 
 export type ClaudeTerminalRegistryRowObservation =
@@ -50,34 +51,65 @@ function owned(stat: Stats, kind: "file" | "directory"): void {
     throw new RegistryError("unsafe_metadata");
   }
 }
-function readRegistry(configDir: string, pid: number): Record<string, unknown> {
-  owned(lstatSync(configDir), "directory");
-  owned(lstatSync(path.join(configDir, "sessions")), "directory");
-  const file = path.join(configDir, "sessions", `${pid}.json`), before = lstatSync(file);
+export function readRegistry(configDir: string, pid: number): Record<string, unknown> {
+  const parsed: unknown = JSON.parse(readOwnedClaudeArtifact(configDir, ["sessions", `${pid}.json`], MAX_REGISTRY_BYTES).text);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new RegistryError("invalid_registry");
+  return parsed as Record<string, unknown>;
+}
+
+function ownedArtifactPath(root: string, segments: readonly string[]) {
+  if (!segments.length || segments.some(segment => !segment || segment === "." || segment === ".." || /[/\\\0]/u.test(segment))) {
+    throw new RegistryError("unsafe_metadata");
+  }
+  let file = root;
+  const parents = segments.map(segment => {
+    const directory = file, stat = lstatSync(directory);
+    owned(stat, "directory");
+    file = path.join(directory, segment);
+    return { directory, stat };
+  });
+  return { file, parents };
+}
+
+function reopenedArtifactStat(file: string): Stats {
+  try { return lstatSync(file); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new RegistryError("sample_changed");
+    throw error;
+  }
+}
+
+function assertSameFile(left: Stats, right: Stats): void {
+  if (left.dev !== right.dev || left.ino !== right.ino) throw new RegistryError("sample_changed");
+}
+
+/** Read only stable data from owned directories, without following a substituted leaf or ancestor. */
+export function readOwnedClaudeArtifact(root: string, segments: readonly string[], maxBytes: number, privateFile = false): {
+  text: string; stat: Stats;
+} {
+  const { file, parents } = ownedArtifactPath(root, segments);
+  const before = lstatSync(file);
   owned(before, "file");
-  if (before.size > MAX_REGISTRY_BYTES) throw new RegistryError("invalid_registry");
+  if (before.size > maxBytes || privateFile && (before.mode & 0o077) !== 0) throw new RegistryError("invalid_registry");
   let fd: number;
   try { fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW); }
   catch { throw new RegistryError("registry_unavailable"); }
   try {
     const opened = fstatSync(fd); owned(opened, "file");
-    if (opened.size > MAX_REGISTRY_BYTES) throw new RegistryError("invalid_registry");
-    if (opened.dev !== before.dev || opened.ino !== before.ino) throw new RegistryError("sample_changed");
-    const bytes = Buffer.alloc(MAX_REGISTRY_BYTES + 1), count = readSync(fd, bytes, 0, bytes.length, 0);
-    // Recheck the path as well as the bytes. Claude can atomically replace the file while our fd still reads the old one.
-    let after: Stats;
-    try { after = lstatSync(file); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new RegistryError("sample_changed");
-      throw error;
-    }
+    assertSameFile(opened, before);
+    if (opened.size !== before.size) throw new RegistryError("sample_changed");
+    const bytes = Buffer.alloc(before.size + 1), count = readSync(fd, bytes, 0, bytes.length, 0);
+    const after = reopenedArtifactStat(file);
     owned(after, "file");
-    if (count > MAX_REGISTRY_BYTES || after.size > MAX_REGISTRY_BYTES) throw new RegistryError("invalid_registry");
-    if (after.dev !== opened.dev || after.ino !== opened.ino || count !== after.size ||
-        before.size !== after.size || before.mtimeMs !== after.mtimeMs) throw new RegistryError("sample_changed");
-    const parsed: unknown = JSON.parse(bytes.subarray(0, count).toString("utf8"));
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new RegistryError("invalid_registry");
-    return parsed as Record<string, unknown>;
+    assertSameFile(opened, after);
+    if (count !== after.size || before.size !== after.size ||
+        before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) throw new RegistryError("sample_changed");
+    for (const parent of parents) {
+      const current = lstatSync(parent.directory);
+      owned(current, "directory");
+      assertSameFile(current, parent.stat);
+    }
+    return { text: bytes.subarray(0, count).toString("utf8"), stat: after };
   } finally { closeSync(fd); }
 }
 
@@ -103,7 +135,8 @@ function bindRegistry(configDir: string, pid: number, registry: Record<string, u
   try { identity = validateClaudeNativeIdentity({ configDir, pid,
     sessionId: String(registry.sessionId), processStart }); }
   catch { throw new RegistryError("invalid_identity"); }
-  if (registry.pid !== pid || registry.sessionId !== row.sessionId || registry.cwd !== row.cwd
+  if (registry.parkedJobId !== undefined || registry.kind !== undefined && registry.kind !== "interactive"
+    || registry.pid !== pid || registry.sessionId !== row.sessionId || registry.cwd !== row.cwd
     || !Number.isSafeInteger(registry.startedAt) || registry.startedAt !== row.startedAt
     || !statusShape(registry.status) || typeof registry.version !== "string" || registry.version.length > 128
     || !/^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/u.test(registry.version)) {
@@ -112,7 +145,7 @@ function bindRegistry(configDir: string, pid: number, registry: Record<string, u
   return { state: "verified", ...identity, cwd: row.cwd, startedAt: row.startedAt, version: registry.version };
 }
 
-function assertCurrentProcess(identity: Pick<VerifiedObservation, "pid" | "processStart">): void {
+export function assertCurrentProcess(identity: Pick<VerifiedObservation, "pid" | "processStart">): void {
   const result = spawnSync("/bin/ps", ["-p", String(identity.pid), "-o", "uid=", "-o", "lstart="], {
     encoding: "utf8", timeout: 2000, maxBuffer: 4096, env: { ...process.env, LC_ALL: "C", TZ: "UTC" }
   });
@@ -135,7 +168,7 @@ function verifiedWindowRole(registry: Record<string, unknown>, pid: number, cwd:
   return registry.parkedJobId === undefined ? "ordinary" : "background_view";
 }
 
-/** Foreground display evidence only: never returns a session, job, socket or send authority. */
+/** Foreground display evidence only. An opaque public job identifier grants no task or input authority. */
 export function observeClaudeTerminalWindow(input: {
   configDir: string; pid: number; cwd?: string;
 }): ClaudeTerminalWindowObservation {
@@ -144,7 +177,9 @@ export function observeClaudeTerminalWindow(input: {
   }
   try {
     const registry = readRegistry(realpathSync(input.configDir), input.pid);
-    return { state: "verified", role: verifiedWindowRole(registry, input.pid, input.cwd) };
+    const role = verifiedWindowRole(registry, input.pid, input.cwd);
+    return { state: "verified", role, ...(role === "background_view" && isClaudeJobId(registry.parkedJobId)
+      ? { jobId: registry.parkedJobId } : {}) };
   } catch (error) {
     if (error instanceof RegistryError) return { state: "invalid", reason: error.reason };
     if (error instanceof SyntaxError) return { state: "invalid", reason: "invalid_registry" };

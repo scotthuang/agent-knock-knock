@@ -1,3 +1,4 @@
+import { ClaudeBackgroundViewError } from "../../src/claude-background-view.js";
 import {
   test,
   assert,
@@ -165,6 +166,24 @@ test("approval preflights capture and key capabilities before observation or res
       return true;
     }
   );
+  assert.deepEqual(provider.operations, []);
+});
+
+test("Status retains verified background job details when the native guard refuses input", async () => {
+  const view = { window_role: "background_view" as const, foreground_pid: 51275, job_id: "5ee7cc49", worker_pid: 86911 };
+  const adapter = createTestClaudeAdapter();
+  const provider = new RecordingTerminalProvider([PANE]);
+  const bridge = new TerminalAgentBridge({
+    registry: createTerminalAgentAdapterRegistry([adapter]), terminalProvider: provider,
+    async verifyIdentity() { throw new ClaudeBackgroundViewError(view); }
+  });
+  const control = terminalControl(adapter), options = { runtime: { pid: view.foreground_pid } };
+  const status = await bridge.status("claude", control, options);
+  assert.equal(status.reachable, false);
+  assert.deepEqual(status.background_view, view);
+  assert.match(status.screen.error ?? "", /background job 5ee7cc49.*worker PID 86911/u);
+  assert.equal(status.approval_state.approvable, false);
+  await assert.rejects(bridge.send("claude", control, "do work", options), /background job 5ee7cc49/u);
   assert.deepEqual(provider.operations, []);
 });
 

@@ -1,6 +1,7 @@
 import path from "node:path";
 
 import type { CodexOpenRootRolloutInventory } from "./agent-session-provider.js";
+import { acceptedClaudeTurnEvidence, observeClaudeBackgroundContinuation } from "./claude-background-continuation.js";
 import { observeClaudeDeadProcessTranscriptCompletion } from
   "./claude-local-transcript-provider.js";
 import { expandHome } from "./cli-command-runtime.js";
@@ -802,6 +803,19 @@ function observeExactCodexDeadProcessRolloutCompletion(
   };
 }
 
+function acceptedClaudeHandoffBeforeDeadStall(request: TerminalDurableCompletionRequest,
+  claudeHome?: string): DurableCompletionBeforeDeadStallObservation | undefined {
+  const evidence = acceptedClaudeTurnEvidence(request);
+  if (!evidence) return undefined;
+  const handoff = observeClaudeBackgroundContinuation(request, {
+    claudeHome, acceptanceEvidence: evidence, foregroundVerifiedDead: true
+  });
+  if (handoff?.status === "retryable") return handoff;
+  if (handoff?.status === "pending") return { status: "background_pending", backgroundView: handoff.background_view };
+  if (handoff?.status === "completed") return { status: "present", completion: handoff.completion };
+  return undefined;
+}
+
 async function observeDurableCompletionBeforeDeadStall(
   ports: CreateTerminalIdentityAuthorityCliAdapterInput,
   input: CompletionObservationInput
@@ -843,25 +857,14 @@ async function observeDurableCompletionBeforeDeadStall(
           reason: "Claude transcript anchor does not match the exact process incarnation"
         };
       }
-      const submission = terminalBridgeSubmission(conversation);
-      return observeClaudeDeadProcessTranscriptCompletion(
-        terminalDurableRequestForConversation(
-          ports, conversation, terminalControl),
-        {
-          claudeHome: expandHome(
-            options.claudeHome as string | undefined
-          ),
-          agentRows: [{
-            pid,
-            startedAt,
-            sessionId,
-            cwd,
-            kind: "interactive",
-            status: "idle"
-          }],
-          acceptanceEvidence: submission?.acceptance_evidence
-        }
-      );
+      const request = terminalDurableRequestForConversation(ports, conversation, terminalControl);
+      const claudeHome = expandHome(options.claudeHome as string | undefined);
+      const handoff = acceptedClaudeHandoffBeforeDeadStall(request, claudeHome);
+      if (handoff) return handoff;
+      return observeClaudeDeadProcessTranscriptCompletion(request, {
+        claudeHome, agentRows: [{ pid, startedAt, sessionId, cwd, kind: "interactive", status: "idle" }],
+        acceptanceEvidence: terminalBridgeSubmission(conversation)?.acceptance_evidence
+      });
     }
     return observeExactCodexDeadProcessRolloutCompletion(ports, input);
   } catch (error) {

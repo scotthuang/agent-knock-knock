@@ -1,3 +1,4 @@
+import { claudeBackgroundViewMessage, type ClaudeBackgroundView } from "./claude-background-view.js";
 import { claudeUserExplicitReadiness } from "./claude-user-explicit-input-proof.js";
 import type { CodexOpenRootRolloutInventory } from
   "./agent-session-provider.js";
@@ -56,7 +57,7 @@ export interface TerminalNativeListIdentityFacts {
   readonly orphanedDispatch?: TerminalDispatchLedgerDocument;
   readonly nativeIdentityObservation: TerminalNativeIdentityObservation;
   readonly nativeIdentityRecheck?: TerminalListIdentityRecheck;
-  readonly nativeWindowRole?: "background_view";
+  readonly nativeWindowRole?: ClaudeBackgroundView;
   readonly nativeAgentIdentity?: TerminalNativeIdentity;
   readonly authorityNativeIdentityObservation:
     TerminalNativeIdentityObservation;
@@ -147,6 +148,10 @@ export function claudePhysicalSendReadinessFromListState(
 /** Diagnostics do not carry the private transcript anchor or grant a physical fallback. */
 export function claudeListAdmissionProjection(agent: string, facts: TerminalListTerminalFacts, send: boolean, deferred = false) {
   if (agent !== "claude") return {};
+  if (facts.native.nativeWindowRole) {
+    const blocked = { ready: false, reason: "background_view", message: claudeBackgroundViewMessage(facts.native.nativeWindowRole) };
+    return { managed_send_readiness: blocked, thread_lifecycle_readiness: blocked, _claude_managed_send_eligible: false };
+  }
   if (deferred) return { _claude_managed_send_eligible: false };
   const missing = { ready: false, reason: "claude_reader_unavailable",
     message: "AKK could not verify the current Claude process through its reader. Check Status and the configured Claude reader, then refresh List and retry." };

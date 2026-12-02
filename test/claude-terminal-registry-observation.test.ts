@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import childProcess, { spawnSync } from "node:child_process";
+import childProcess from "node:child_process";
+import { utcProcessStart } from "./support/process-start.js";
 import { randomUUID } from "node:crypto";
 import fs, { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -17,11 +18,7 @@ async function fixture() {
   const configDir = path.join(root, "vendor-config"), sessions = path.join(configDir, "sessions");
   mkdirSync(sessions, { recursive: true, mode: 0o700 });
   const pid = process.pid;
-  const ps = spawnSync("/bin/ps", ["-p", String(pid), "-o", "lstart="], {
-    encoding: "utf8", env: { ...process.env, LC_ALL: "C", TZ: "UTC" }
-  });
-  assert.equal(ps.status, 0);
-  const processStart = ps.stdout.trim().replace(/\s+/gu, " "), startedAt = Date.now();
+  const processStart = utcProcessStart(pid), startedAt = Date.now();
   const row: ClaudeTerminalRegistryRow = { pid, kind: "interactive", sessionId: randomUUID(),
     cwd: root, startedAt, status: "idle" };
   const registry: Record<string, unknown> = { ...row, procStart: processStart, version: "2.1.295" };
@@ -112,6 +109,10 @@ test("background-view evidence belongs only to this owned live foreground proces
     assert.deepEqual(read(), { state: "verified", role: "ordinary" });
     f.registry.parkedJobId = "private-background-job"; f.save();
     assert.deepEqual(read(), { state: "verified", role: "background_view" });
+    f.registry.parkedJobId = "5ee7cc49"; f.save();
+    assert.deepEqual(read(), { state: "verified", role: "background_view", jobId: "5ee7cc49" });
+    assert.deepEqual(f.read(), { state: "invalid", reason: "registry_mismatch" },
+      "an interactive discovery row cannot turn a parked registry into native input authority");
     const original = { ...f.registry };
     for (const change of [{ parkedJobId: "" }, { parkedJobId: " " }, { parkedJobId: null }, { parkedJobId: "bad\nvalue" },
       { parkedJobId: "x".repeat(129) }, { pid: f.pid + 1 }, { kind: "bg" }, { cwd: os.tmpdir() },

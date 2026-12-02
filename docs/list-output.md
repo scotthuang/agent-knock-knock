@@ -121,14 +121,11 @@ the execution result in the window. Without that physical action, the user can
 continue manually or start an ordinary foreground conversation and refresh
 List. Reopening the same background conversation does not make it an ordinary
 foreground conversation.
-The raw observation adds
-`native_agent_identity_observation.window_role: "background_view"` only for
-that positive diagnosis. Compact v4 carries its explanation in `usage`; v5
-callers can read exact Status for the diagnosis and use the Skill guidance.
-This diagnosis does not identify or bind the background worker, inspect daemon
-or claim sockets, or grant physical Send authority or exact-task monitoring.
-Physical authority comes only from the current terminal action and its input
-safety checks, not from the background-view marker.
+The observation reports `background_view` and the job and worker identifiers
+that AKK could verify. Use the current terminal action and its input safety
+checks to determine whether physical Send is available. A Turn accepted before
+the handoff can still deliver its own final answer when the monitor independently
+verifies the continuation from the original input to the worker's answer.
 
 If the registry check is missing, malformed, unsafe, stale or unavailable, List
 does not infer a background session. It retains the generic explanation that

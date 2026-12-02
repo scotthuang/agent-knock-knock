@@ -217,6 +217,7 @@ export interface TerminalDispatchRecoveryCliFacade {
     logPath: string;
     expectedConversationId: string;
     expectedMessageId?: string;
+    probeContinuation?: boolean;
   }): Promise<VerifiedDeadRecoveryResult<PreparedCallback>>;
   settleLocalCompletion(input: {
     storeDir: string;

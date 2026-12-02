@@ -1,3 +1,4 @@
+import { isClaudeBackgroundView } from "./claude-background-view.js";
 import { createHash } from "node:crypto";
 import { arrayValue } from "./semantic-tool-value-helpers.js";
 import { recordValue } from "./value-guards.js";
@@ -155,6 +156,7 @@ function statusReference(row: Row, version: HostListProjectionVersion): Row {
   const callback = recordValue(row.callback);
   if (callback) result.callback = callback;
   if (recordValue(row.routing_health)) result.routing_health = row.routing_health;
+  if (row.agent === "claude" && isClaudeBackgroundView(row.background_view)) result.background_view = row.background_view;
   result.details_omitted = true;
   result.detail_reason = "list_row_budget";
   result.attention_required = hostListWatchNeedsAttention(row);

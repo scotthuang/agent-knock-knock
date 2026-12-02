@@ -2,6 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { verifiedClaudeBackgroundWorker } from "./claude-background-worker.js";
+import type { ClaudeBackgroundView } from "./claude-background-view.js";
 import type { ClaudeAgentRow } from "./claude-terminal-agent-adapter.js";
 import { resolveExecutable } from "./cli-command-runtime.js";
 import { cliEnv, cliRuntimeLog } from "./cli-runtime-context.js";
@@ -53,15 +55,19 @@ function canonicalRoot(root: string): string {
 }
 /** Unknown and conflicting roots keep generic guidance; this never bypasses reader authority. */
 export function claudeTerminalWindowRole(options: Readonly<Record<string, unknown>>, pid: number,
-  cwd?: string): "background_view" | undefined {
-  if (["processesJson", "terminalsJson", "terminalScreensJson", "claudeAgentsJson"]
+  cwd?: string): ClaudeBackgroundView | undefined {
+  if (!cwd || ["processesJson", "terminalsJson", "terminalScreensJson", "claudeAgentsJson"]
     .some(key => options[key] !== undefined)) return undefined;
   try {
     const roots = [...new Set(claudeReaderConfiguration(options).configDirs.map(canonicalRoot))];
-    const observations = roots.map(configDir => observeClaudeTerminalWindow({ configDir, pid, cwd }));
-    if (observations.some(observation => observation.state === "invalid")) return undefined;
-    const verified = observations.filter(observation => observation.state === "verified");
-    return verified.length === 1 && verified[0].role === "background_view" ? "background_view" : undefined;
+    const observed = roots.map(root => ({ root, window: observeClaudeTerminalWindow({ configDir: root, pid, cwd }) }))
+      .filter(entry => entry.window.state !== "absent");
+    if (observed.length !== 1) return undefined;
+    const { root, window } = observed[0];
+    if (window.state !== "verified" || window.role !== "background_view") return undefined;
+    const worker = window.jobId ? verifiedClaudeBackgroundWorker(root, { jobId: window.jobId, cwd }) : undefined;
+    return { window_role: window.role, foreground_pid: pid, ...(window.jobId ? { job_id: window.jobId } : {}),
+      ...(worker ? { worker_pid: worker.pid } : {}) };
   } catch { return undefined; }
 }
 function resolveReader(reader: string): string {
