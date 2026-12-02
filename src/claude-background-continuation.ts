@@ -57,7 +57,46 @@ function sourceUnchanged(root: string, source: AcceptedSource): boolean {
   return true;
 }
 
-function readWorkerTranscript(root: string, anchor: ClaudeTranscriptAnchor, job: BackgroundJob) {
+type WorkerRecord = Record<string, unknown>;
+
+function uniqueWorkerRecordIndex(records: WorkerRecord[], uuid: unknown): number {
+  if (!isClaudeNativeUuid(uuid)) return -1;
+  const first = records.findIndex(record => record.uuid === uuid);
+  if (first >= 0 && records.some((record, index) => index > first && record.uuid === uuid)) {
+    throw new Error("ambiguous Claude background transcript UUID");
+  }
+  return first;
+}
+
+function isWorkerStartupNotice(record: WorkerRecord, sessionId: string): boolean {
+  return record.type === "system" && record.subtype === "informational" && record.level === "notice" &&
+    record.sessionKind === "bg" && record.sessionId === sessionId && record.entrypoint === "cli" &&
+    record.isSidechain === false && record.isMeta === false && record.agentId === undefined &&
+    record.message === undefined && typeof record.content === "string";
+}
+
+/** A daemon can write its startup notice before copying the accepted prompt and its attachments. */
+function orderWorkerStartupNotice(records: WorkerRecord[], source: AcceptedSource, sessionId: string): WorkerRecord[] {
+  const start = records.findIndex(record => record.uuid === source.receipt.acceptanceId);
+  if (start <= 0) return records;
+  const first = records.slice(start + 1).find(record => record.type === "assistant" || isClaudeRootHumanPrompt(record));
+  if (first?.type !== "assistant" || first.sessionId !== sessionId) return records;
+  const index = records.findIndex(record => record.uuid === first.parentUuid);
+  if (index < 0 || index >= start) return records;
+  const notice = records[index];
+  if (!isWorkerStartupNotice(notice, sessionId) || uniqueWorkerRecordIndex(records, notice.uuid) !== index) return records;
+  const parentIndex = uniqueWorkerRecordIndex(records, notice.parentUuid);
+  if (parentIndex <= start || parentIndex >= records.indexOf(first)) return records;
+  const parent = records[parentIndex], emittedAt = Date.parse(String(notice.timestamp));
+  if (parent.type !== "attachment" || parent.sessionId !== sessionId ||
+      !(Date.parse(String(parent.timestamp)) <= emittedAt && Date.parse(String(source.marker.timestamp)) <= emittedAt &&
+        emittedAt <= Date.parse(String(first.timestamp)))) return records;
+  // Retain the notice in the chain. All other records keep their order and go through the usual turn verifier.
+  return [...records.slice(0, index), ...records.slice(index + 1, parentIndex + 1), notice, ...records.slice(parentIndex + 1)];
+}
+
+function readWorkerTranscript(root: string, source: AcceptedSource, job: BackgroundJob) {
+  const { anchor } = source;
   const project = path.dirname(anchor.relative_path);
   const filename = job.sessionId + ".jsonl", projectRoot = path.join(root, "projects");
   // Session-directory moves or two plausible transcript files cannot establish a unique handoff.
@@ -68,12 +107,12 @@ function readWorkerTranscript(root: string, anchor: ClaudeTranscriptAnchor, job:
   if ((!job.worker || job.terminalTranscript !== undefined) && job.terminalTranscript !== absoluteFile) return undefined;
   const artifact = readOwnedClaudeArtifact(root, ["projects", project, filename], 64 * 1024 * 1024, true);
   const records = orderClaudePrewrittenAttachments(recordsFromJsonl(artifact.text));
-  return { records, filename: absoluteFile, stat: artifact.stat };
+  return { records: orderWorkerStartupNotice(records, source, job.sessionId), filename: absoluteFile, stat: artifact.stat };
 }
 
 function readWorkerTurn(root: string, source: AcceptedSource, job: BackgroundJob, jobDone: number) {
   const { receipt, anchor, marker } = source;
-  const transcript = readWorkerTranscript(root, anchor, job);
+  const transcript = readWorkerTranscript(root, source, job);
   if (!transcript) return undefined;
   const { records, filename, stat } = transcript;
   const prompts = records.filter(row => row.uuid === receipt.acceptanceId), prompt = prompts[0];

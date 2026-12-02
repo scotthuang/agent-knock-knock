@@ -9,12 +9,15 @@ import { captureClaudeTranscriptAnchor, detectClaudeTranscriptAcceptance } from 
 
 const uuid = (n: number) => `55ee7744-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-export function createClaudeBackgroundContinuationFixture(t: TestContext, foreground: "parked" | "exited" = "parked") {
+export function createClaudeBackgroundContinuationFixture(t: TestContext, foreground: "parked" | "exited" = "parked",
+  startup: "ordered" | "prewritten_notice" = "ordered") {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "akk-continued-in-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const claudeHome = path.join(root, ".claude"), cwd = path.join(root, "project");
   const pid = foreground === "exited" ? 2147483646 : process.pid, workerPid = process.ppid;
-  const jobId = "55ee7744", successor = uuid(42), sessionId = "aabbccdd-0000-4000-8000-000000000001", version = "2.1.303", requestText = "Check build";
+  const jobId = "55ee7744", successor = uuid(42), sessionId = "aabbccdd-0000-4000-8000-000000000001", version = "2.1.303";
+  const requestText = startup === "prewritten_notice" ? "Wait twice and reply BG-CHECK-1202" : "Check build";
+  const reply = startup === "prewritten_notice" ? "BG-CHECK-1202" : "Original build finished";
   const requestHash = createHash("sha256").update(requestText).digest("hex");
   const project = path.join(claudeHome, "projects", cwd.replace(/[^a-zA-Z0-9]/gu, "-"));
   const jobDirectory = path.join(claudeHome, "jobs", jobId), sessions = path.join(claudeHome, "sessions");
@@ -54,13 +57,13 @@ export function createClaudeBackgroundContinuationFixture(t: TestContext, foregr
   }
   fs.writeFileSync(timeline, jsonl([{ at: at(1100), state: "working" }, { at: at(3000), state: "done" },
     { at: at(4000), state: "working" }]), { mode: 0o600 });
-  const target = { ...base, sessionId: successor }, rootPrompt = { ...prompt, sessionId: successor };
+  const target = { ...base, sessionId: successor, sessionKind: "bg" }, rootPrompt = { ...prompt, ...target };
   const message = { role: "assistant", stop_reason: "end_turn", id: uuid(5) };
   const targetRows: Record<string, unknown>[] = [rootPrompt,
     { ...target, type: "assistant", parentUuid: prompt.uuid, uuid: uuid(3), timestamp: at(2000),
       message: { ...message, content: [{ type: "thinking", thinking: "private" }] } },
     { ...target, type: "assistant", parentUuid: uuid(3), uuid: uuid(4), timestamp: at(2500),
-      message: { ...message, content: [{ type: "text", text: "Original build finished" }] } },
+      message: { ...message, content: [{ type: "text", text: reply }] } },
     { ...target, type: "system", subtype: "turn_duration", parentUuid: uuid(4), uuid: uuid(6), timestamp: at(3050) },
     { ...rootPrompt, parentUuid: uuid(6), uuid: uuid(7), timestamp: at(4000), message: { role: "user", content: "Start another build" } },
     { ...target, type: "assistant", parentUuid: uuid(7), uuid: uuid(8), timestamp: at(5000),
@@ -79,6 +82,16 @@ export function createClaudeBackgroundContinuationFixture(t: TestContext, foregr
     });
     targetRows[1].parentUuid = uuid(23);
     targetRows.splice(1, 0, ...tools);
+  }
+  if (startup === "prewritten_notice") {
+    // The background writer flushed its startup notice before copying its parent and the accepted prompt.
+    const instructions = { ...target, type: "attachment", attachment: { type: "instructions", files: [] },
+      parentUuid: prompt.uuid, uuid: uuid(50), timestamp: at(1120) };
+    const notice = { ...target, type: "system", subtype: "informational", level: "notice", isMeta: false,
+      parentUuid: instructions.uuid, uuid: uuid(51), timestamp: at(1140), content: "tclaude: using the configured model" };
+    targetRows[1].parentUuid = notice.uuid;
+    targetRows.splice(1, 0, instructions);
+    targetRows.unshift(notice);
   }
   fs.writeFileSync(successorTranscript, jsonl(targetRows), { mode: 0o600 });
   return { request, acceptanceEvidence, claudeHome, cwd, pid, workerPid, version, sessionId, successor, jobId, fg, bg, job,

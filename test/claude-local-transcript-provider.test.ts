@@ -113,6 +113,25 @@ test("an exited background worker requires the exact finished daemon manifest an
   assert.equal(observe()?.status, "pending", "a later root's done and the daemon's done cannot stand in for this input's end-turn");
 });
 
+test("a prewritten Claude startup notice cannot bridge a different task or change conversational ordering", {
+  skip: process.platform === "win32"
+}, t => {
+  const f = createClaudeBackgroundContinuationFixture(t, "exited", "prewritten_notice");
+  const [notice, ...rows] = f.targetRows;
+  const later = rows.find(row => row.type === "user" && row.uuid !== f.acceptanceEvidence.acceptanceId &&
+    typeof (row.message as { content?: unknown }).content === "string");
+  assert.ok(later);
+  const observe = () => observeClaudeBackgroundContinuation(f.request, { ...f, foregroundVerifiedDead: true });
+  assert.equal(observe()?.status, "completed", "pristine checked fixture must reach its own final answer");
+  for (const patch of [
+    { parentUuid: later.uuid }, { sessionId: f.sessionId }, { isSidechain: true },
+    { subtype: "turn_duration" }, { type: "assistant", message: { role: "assistant", content: "BG-CHECK-1202" } }
+  ]) {
+    fs.writeFileSync(f.successorTranscript, f.jsonl([{ ...notice, ...patch }, ...rows]));
+    assert.equal(observe()?.status, "pending", JSON.stringify(patch));
+  }
+});
+
 test("Claude anchors bind the selected reader root and survive detached observation", (t) => {
   const selected = createFixture(t);
   const other = createFixture(t, 2);

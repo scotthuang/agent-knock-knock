@@ -2882,11 +2882,11 @@ test("managed Claude monitor reports a background handoff, then settles the acce
 });
 
 for (const transferred of [true, false]) test(transferred
-  ? "accepted Claude monitor survives foreground PID exit, reports its background job, and delivers just the original result"
+  ? "accepted Claude monitor reports the job and delivers BG-CHECK-1202 once when a worker prewrites its startup notice"
   : "accepted Claude monitor with no continuation issues its uncertainty notification before persisting verified-dead stall", {
   skip: process.platform === "win32"
 }, async t => {
-  const f = createClaudeBackgroundContinuationFixture(t, "exited");
+  const f = createClaudeBackgroundContinuationFixture(t, "exited", transferred ? "prewritten_notice" : "ordered");
   if (!transferred) writeFileSync(f.originTranscript, readFileSync(f.originTranscript, "utf8").split("\n")[0] + "\n");
   const options = { claudeHome: f.claudeHome, listDiscoveryOnly: true };
   const control: TerminalControlRef = { ...CONTROL, currentPath: f.cwd, capabilities: ["durable_completion"] };
@@ -2930,7 +2930,8 @@ for (const transferred of [true, false]) test(transferred
   const working = { ...f.job, firstTerminalAt: undefined };
   writeFileSync(f.jobManifest, JSON.stringify(working));
   writeFileSync(f.timeline, f.jsonl([{ at: f.at(1100), state: "working" }]));
-  writeFileSync(f.successorTranscript, f.jsonl(f.targetRows.slice(0, 2))); // The worker is still inside the first Bash call.
+  const firstCall = f.targetRows.findIndex(row => row.type === "assistant");
+  writeFileSync(f.successorTranscript, f.jsonl(f.targetRows.slice(0, firstCall + 1)));
   let polls = 0, deathObservations = 0;
   ports.authority.poll = async () => {
     assert.ok(++polls <= 6, "dead foreground must converge once the successor finishes");
@@ -2992,7 +2993,7 @@ for (const transferred of [true, false]) test(transferred
   assert.equal(delivered[0].metadata?.reason, "claude_background_view");
   assert.deepEqual(delivered[0].metadata?.background_view, { window_role: "background_view", foreground_pid: f.pid, job_id: f.jobId, worker_pid: f.workerPid });
   for (const expected of [f.jobId, String(f.workerPid)]) assert.ok(delivered[0].body.includes(expected));
-  assert.equal(delivered[1].body, "Original build finished");
+  assert.equal(delivered[1].body, "BG-CHECK-1202");
 });
 
 test("detector failure notifies without ending monitoring and recovery still delivers completion", async () => {
