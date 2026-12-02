@@ -577,7 +577,7 @@ test("Claude input proof distinguishes occupied stashes from known footer syntax
 });
 
 
-for (const version of ["0.162.1", "0.164.0", "0.165.0", "0.166.0", "0.167.0", "0.169.0", "0.170.0", "0.171.0", "0.170.1", "1.0.0"]) test(`${version} contextual footer closes the default-effort Composer without inventing idle or effort authority`, () => {
+for (const version of ["0.162.1", "0.164.0", "0.165.0", "0.166.0", "0.167.0", "0.169.0", "0.170.0", "0.171.0", "0.173.0", "0.170.1", "1.0.0"]) test(`${version} contextual footer closes the default-effort Composer without inventing idle or effort authority`, () => {
   // Layout from the owned 0.164 CLI: no separate shortcut row; warning shares
   // the model/path row. Only synthetic path and transcript are retained.
   const ready = "\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m\n\n" +
@@ -621,6 +621,18 @@ for (const version of ["0.162.1", "0.164.0", "0.165.0", "0.166.0", "0.167.0", "0
     "/status", rows, true, version), undefined);
 });
 
+
+test("Codex 0.173.0 custom statusline alignment does not prove a native model/path footer", () => {
+  for (const footer of [
+    "  AKK-L AKK-R", " ".repeat(95) + "AKK-L AKK-R",
+    " ".repeat(189) + "AKK-L AKK-R", "  AKK-L" + " ".repeat(188) + "AKK-R"
+  ]) {
+    const screen = "\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m\n\n" +
+      footer + "\n  ← for agents · ? for shortcuts";
+    assert.equal(currentCodexComposerCapture(screen, "task", false, false,
+      undefined, false, "0.173.0"), undefined);
+  }
+});
 
 test("Claude context percentage footer is shared by readiness and exact submission proof", () => {
   const mode = "  ⏵⏵ bypass permissions on (shift+tab to cycle)";

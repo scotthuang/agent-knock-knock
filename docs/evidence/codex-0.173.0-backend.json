@@ -1,0 +1,102 @@
+{
+  "schema": "akk-codex-compatibility-evidence/v1",
+  "scope": "Shared app-server and loaded CLI",
+  "recorded_on": "2026-12-02",
+  "environment": {
+    "platform": "macOS arm64",
+    "physical_cli": "0.173.0",
+    "app_server_initialize": "0.173.0",
+    "terminal": "dedicated tmux with a private Codex Home, app-server socket, workspace and AKK store"
+  },
+  "protocol": {
+    "evidence": "Experimental TypeScript bindings emitted by the official binaries",
+    "comparisons": [
+      {
+        "from": "0.171.0",
+        "to": "0.173.0",
+        "old_files": 968,
+        "new_files": 972,
+        "common_files_changed": 19,
+        "added": 5,
+        "removed": 1
+      },
+      {
+        "from": "0.172.0",
+        "to": "0.173.0",
+        "old_files": 970,
+        "new_files": 972,
+        "common_files_changed": 9,
+        "added": 3,
+        "removed": 1
+      }
+    ],
+    "turn_input": "Between 0.172.0 and 0.173.0 the turn/start and turn/steer additionalContext type is unchanged. Its documentation now specifies omitting it preserves the current set. AKK's normal turn/start omits it.",
+    "approval": "The guardian-review assessment became non-null. AKK uses the command and file requestApproval interfaces. Their parameter and response bindings, the blocking-question bindings, loaded discovery, paginated turn reads and TurnStartResponse are byte-identical across all three compared snapshots."
+  },
+  "live_checks": {
+    "first_task": {
+      "origin": "AKK semantic Send using a loaded native thread with no previous turn",
+      "submission_state": "verified",
+      "agent_acceptance": "proven",
+      "fixed_reply_matched": true,
+      "same_message_id_returned_same_watch_and_turn": true,
+      "native_turns_after_repeated_request": 1
+    },
+    "progress": {
+      "public_projection_seen_while_watching_approval": true,
+      "public_projection_seen_while_watching_question": true
+    },
+    "approval": {
+      "kind": "command_approval",
+      "decision": "approve once",
+      "fixture_writes": 1,
+      "duplicate_response_native_attempts": 1,
+      "local_settled_receipts": 1
+    },
+    "blocking_question": {
+      "turn_setup": "native Plan-mode turn in the isolated thread",
+      "interaction": "AKK Watch, Status and Respond",
+      "single_choice_returned_in_final_answer": true,
+      "duplicate_response_native_attempts": 1,
+      "local_settled_receipts": 1
+    },
+    "permissions": {
+      "scope": "isolated thread only",
+      "initial_standard_mode": "read-only",
+      "effective_roundtrip": [
+        "default",
+        "read-only"
+      ],
+      "restored": "read-only"
+    },
+    "exact_tracking": {
+      "distinct_turns": 3,
+      "original_watches_read_after_subsequent_turns": 3,
+      "exact_completed_outcomes": 3,
+      "distinct_local_settled_receipts": 3
+    },
+    "cleanup": {
+      "dedicated_frontend_exited": true,
+      "dedicated_backend_exited": true,
+      "dedicated_tmux_stopped": true
+    }
+  },
+  "boundaries": [
+    "Callback evidence uses a local receiver and in-process reconciliation. External messaging delivery and an independent background monitor process were not exercised.",
+    "Historical or mixed frontend/server versions, file-change approvals, live asynchronous questions and changes to Guardian policy during a turn were not exercised in this live setup."
+  ],
+  "receipt_sha256": {
+    "summary": "13a2da86e060b5ee410e53e7371baf5a9237426662eeb067d595e21d0c9c9ef9",
+    "approval-result": "f7b600771768e9f330a83d653735fe3642b4c459a5803568207194f3f611b2c1",
+    "question-result": "0caff6e414ac9fd22284c6682d94f2792cb7429392038a12df23bd3d383bef52",
+    "permissions-result": "97def3dbcf5ba1b6fe31fb5ac2cb5b5f2002d7b1fb9e327103fdd243d068dc5c",
+    "retained": "a733ae8b55879b6e38b8f2572a9d226d34fd6c5ac2ccb5bb730a0e2164726395",
+    "cleanup-verified": "41f3c9d39b4d190c87e668e316bb02fd4a6739f2fd332f77c5ac0848d30742a8"
+  },
+  "upstream": [
+    "https://github.com/openai/codex/releases/tag/rust-v0.173.0",
+    "https://github.com/openai/codex/compare/rust-v0.172.0...rust-v0.173.0",
+    "https://github.com/openai/codex/pull/62602",
+    "https://github.com/openai/codex/pull/62585"
+  ]
+}

@@ -19,10 +19,9 @@ tests, lockfile, bundle manifest, and connector-specific release tag.
 
 ## Compatibility
 
-Connector **0.1.0-rc.39** pins AKK **0.16.25** in its package and lockfile,
+Connector **0.1.0-rc.40** pins AKK **0.16.26** in its package and lockfile,
 including scoped persistent callback recovery and verified running-process
-Codex version discovery, with the reviewed 0.170.0 CLI/backend adaptation and accurate Claude
-pane-observation diagnostics. It exposes that runtime's 27 semantic tools,
+Codex version discovery for Codex CLI 0.173.0. It exposes that runtime's 27 semantic tools,
 including Codex CLI backend and Desktop operations when the selected
 conversation advertises them. `list`
 returns current discoverable conversations in compact v5; `watches` separately
@@ -31,7 +30,7 @@ unresolved records.
 A newer root checkout does not silently replace this pinned dependency. This
 RC is published on `next`. The separately reviewed default `latest` remains
 **0.1.0-rc.24 / core 0.16.12** from 2026-11-08; this release does not promote it.
-Use `@next` or **0.1.0-rc.39** to keep following a Claude submission when the initial acceptance read fails. Watch keeps permission and input reminders attached to the original task across mid-turn additions.
+Install `@next` or **0.1.0-rc.40** for the 0.173.0 CLI compatibility update. The connector also keeps following a Claude submission when the initial acceptance read fails. Watch keeps permission and input reminders attached to the original task across mid-turn additions.
 Send can append to a verified local Desktop thread while an earlier turn is
 running. Its Watch follows the submitted message ID to the execution turn.
 Explicit Status can read a visible final answer from the verified thread
@@ -94,7 +93,7 @@ embedded launcher are outside this connector's validated scope. Existing Codex C
 terminal container when their advertised capability is available. Claude Code
 and terminal-specific operations retain their documented transport conditions;
 see [core compatibility](https://github.com/scotthuang/agent-knock-knock/blob/v0.16.13/README.md#compatibility) and the
-[Pi/DSH validation matrix](https://github.com/scotthuang/agent-knock-knock/blob/deepseek-harness-v0.1.0-rc.39/docs/pi-dsh-compatibility.md). This connector does
+[Pi/DSH validation matrix](https://github.com/scotthuang/agent-knock-knock/blob/deepseek-harness-v0.1.0-rc.40/docs/pi-dsh-compatibility.md). This connector does
 not launch replacement coding processes or create terminal panes.
 
 ## Demo
@@ -165,7 +164,7 @@ For DSH **0.2.2-rc.5** or **0.2.2-rc.3**, install this exact connector version (
 notes rather than treating retained peer entries as a new live acceptance run.
 
 ```sh
-dsh plugin --profile web add @scotthuang/agent-knock-knock-deepseek-harness@0.1.0-rc.39
+dsh plugin --profile web add @scotthuang/agent-knock-knock-deepseek-harness@0.1.0-rc.40
 ```
 
 Stop the current Web Host cleanly if it is running, then start a fresh process
@@ -472,7 +471,7 @@ exact reviewed version:
 
 ```sh
 dsh plugin --profile web add @scotthuang/agent-knock-knock-deepseek-harness@next
-dsh plugin --profile web add @scotthuang/agent-knock-knock-deepseek-harness@0.1.0-rc.39
+dsh plugin --profile web add @scotthuang/agent-knock-knock-deepseek-harness@0.1.0-rc.40
 ```
 
 Restart the Web Host after either operation. The connector pins the exact AKK
@@ -500,7 +499,7 @@ dsh plugin --profile web add "file:$(pwd -P)/connectors/deepseek-harness"
 ```
 
 Restart `dsh web` after installation. The child package currently installs and
-tests against its pinned AKK runtime `0.16.25`; building the current repository
+tests against its pinned AKK runtime `0.16.26`; building the current repository
 root does not silently replace that dependency. Before core publication, test
 the candidate core tarball in isolation as described in the
 [coordinated release policy](https://github.com/scotthuang/agent-knock-knock/blob/v0.16.13/CONTRIBUTING.md#coordinated-package-releases);
@@ -721,7 +720,7 @@ gate to both connectors. Their package versions are validated independently.
 Publishing additionally requires both explicit flags:
 
 ```sh
-npm run release:check -- --publish --confirm-version 0.1.0-rc.39
+npm run release:check -- --publish --confirm-version 0.1.0-rc.40
 ```
 
 New prereleases publish to `next`; stable publications use `latest`. A reviewed
@@ -736,14 +735,14 @@ use the connector-specific namespace
 ### Verify the released connector on DSH Web 0.2.2-rc.5
 
 Install the exact public Host and connector into a fresh directory, then run
-[`scripts/smoke-installed.mjs`](https://github.com/scotthuang/agent-knock-knock/blob/deepseek-harness-v0.1.0-rc.39/connectors/deepseek-harness/scripts/smoke-installed.mjs)
+[`scripts/smoke-installed.mjs`](https://github.com/scotthuang/agent-knock-knock/blob/deepseek-harness-v0.1.0-rc.40/connectors/deepseek-harness/scripts/smoke-installed.mjs)
 from this release's source checkout:
 
 ```sh
 smoke_dir="$(mktemp -d)"
 npm install --prefix "$smoke_dir" --ignore-scripts --no-audit --no-fund \
   @deepseek-ai/dsh@0.2.2-rc.5 \
-  @scotthuang/agent-knock-knock-deepseek-harness@0.1.0-rc.39
+  @scotthuang/agent-knock-knock-deepseek-harness@0.1.0-rc.40
 node connectors/deepseek-harness/scripts/smoke-installed.mjs "$smoke_dir"
 ```
 
