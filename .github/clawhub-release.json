@@ -1,10 +1,10 @@
 {
   "name": "@scotthuang/agent-knock-knock",
-  "version": "0.16.25",
+  "version": "0.16.26",
   "repository": "scotthuang/agent-knock-knock",
-  "commit": "14dd2a6ce559ccd8a5044413a8f0a68ffa93e6fc",
-  "asset": "scotthuang-agent-knock-knock-0.16.25.tgz",
-  "sha256": "b0640e169be109332a4674f0ad5b811584b154789e08a3bd67d5e8a4bea2b8fe",
-  "bytes": 4083002,
-  "changelog": "AKK can recover acceptance of a managed Claude Code task after a temporary observation failure or a change into a workspace subdirectory. Permission and input reminders stay with the original task."
+  "commit": "3118808f575601a46fc83e70193b539a6f6b8534",
+  "asset": "scotthuang-agent-knock-knock-0.16.26.tgz",
+  "sha256": "09b619edc7768af5139c2d8ac51636f548abf5607760d466255a17715abfa5c9",
+  "bytes": 4084667,
+  "changelog": "Adds Codex CLI 0.173.0 compatibility for AKK."
 }
