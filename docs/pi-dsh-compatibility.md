@@ -1,5 +1,9 @@
 # Pi and DeepSeek Harness connector compatibility
 
+## Claude background handoff — core 0.16.27
+
+Pi `0.1.0-poc.35` and DeepSeek Harness `0.1.0-rc.41` pin core `0.16.27` on npm `next`. When an accepted Claude task moves to the background, AKK verifies the worker and original input before delivering its result to the initiating controller. Both connectors keep their existing Host ranges. [Claude handoff verification](./evidence/claude-background-handoff-570.md)
+
 ## Codex CLI 0.173.0 — core 0.16.26
 
 Pi 0.1.0-poc.34 and DeepSeek Harness 0.1.0-rc.40 pin core 0.16.26 and use

@@ -2,10 +2,13 @@
 
 ## Unreleased
 
+## 0.16.27 / Pi 0.1.0-poc.35 / DeepSeek Harness 0.1.0-rc.41 — 2026-12-03
+
 - Claude List, Status and managed Turn notifications identify a verified background conversation and report its job and worker identifiers when available.
 - A managed Turn accepted before Claude moves the conversation to the background can deliver its final reply to the original controller. AKK verifies the transcript handoff, worker identity and the answer to the original input before settling the Turn.
-- When the foreground Claude process exits during that handoff, AKK checks the accepted input's continuation before marking the Turn stalled. While the result is pending, the controller receives a background notification with the verified job and worker identifiers.
-- A background Claude job can write its startup notice before copying the original input. AKK follows the notice's parent and child UUIDs so the monitor can deliver the verified final answer for that input.
+- When the foreground Claude process exits during that handoff, AKK checks the accepted input's continuation before marking the Turn stalled. While the result is pending, AKK can queue a notification for the original controller with the verified job and worker identifiers.
+- A background Claude job can write its startup notice before copying the original input. AKK follows the notice's parent and child UUIDs so the monitor can deliver the verified final answer for that input. See the [handoff verification](docs/evidence/claude-background-handoff-570.md).
+- Pi `0.1.0-poc.35` and DeepSeek Harness `0.1.0-rc.41` pin core `0.16.27` on `next`.
 
 ## 0.16.26 / Pi 0.1.0-poc.34 / DeepSeek Harness 0.1.0-rc.40 — 2026-12-02
 
