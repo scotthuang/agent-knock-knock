@@ -1,5 +1,9 @@
 # Pi and DeepSeek Harness connector compatibility
 
+## Claude Code 2.1.331 — core 0.16.28
+
+Pi `0.1.0-poc.36` and DeepSeek Harness `0.1.0-rc.42` pin core `0.16.28` on npm `next`. Both connectors can verify an exact multiline paste and follow the accepted task using Claude's job inventory when its private timeline is absent. Their existing Host ranges still apply. [Claude 2.1.331 evidence and coverage](./evidence/claude-background-573.md)
+
 ## Claude background handoff — core 0.16.27
 
 Pi `0.1.0-poc.35` and DeepSeek Harness `0.1.0-rc.41` pin core `0.16.27` on npm `next`. When an accepted Claude task moves to the background, AKK verifies the worker and original input before delivering its result to the initiating controller. Both connectors keep their existing Host ranges. [Claude handoff verification](./evidence/claude-background-handoff-570.md)
