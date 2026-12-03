@@ -1,4 +1,5 @@
 import { createClaudeBackgroundContinuationFixture } from "./support/claude-background-continuation.js";
+import { claude331PastedRoot, claude331PasteHistory, claude331Pastes } from "./fixtures/claude-331-managed-paste.js";
 import { detectClaudeBackgroundContinuationCompletion, observeClaudeBackgroundContinuation, observeClaudeBackgroundContinuationWithReader } from "../src/claude-background-continuation.js";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -153,7 +154,8 @@ test("delayed observation settles the original background turn after a later han
 test("Claude public background inventory continues the accepted turn after its foreground and worker exit", {
   skip: process.platform === "win32"
 }, async t => {
-  const f = createClaudeBackgroundContinuationFixture(t, "exited", "prewritten_notice", "2.1.331");
+  const f = createClaudeBackgroundContinuationFixture(t, "exited", "prewritten_notice", "2.1.331", claude331Pastes[1]);
+  fs.unlinkSync(path.join(f.claudeHome, "history.jsonl")); // Native history may rotate after the acceptance receipt.
   const opts = { ...f, foregroundVerifiedDead: true };
   const row = { id: f.jobId, sessionId: f.successor, cwd: f.cwd, kind: "background", startedAt: f.bg.startedAt };
   t.mock.method(Date, "now", () => Date.parse(f.at(9000)));
@@ -176,6 +178,11 @@ test("Claude public background inventory continues the accepted turn after its f
   const done = { ...row, startedAt: Date.parse(f.job.createdAt), state: "done" };
   const observe = (readRows: () => Promise<readonly unknown[]>) =>
     observeClaudeBackgroundContinuationWithReader(f.request, opts, readRows);
+  const workerRecords = f.jsonl(f.targetRows.slice(0, later));
+  fs.writeFileSync(f.successorTranscript, workerRecords.replaceAll('id=\\"5563\\"', 'id=\\"5564\\"'));
+  assert.equal((await observe(async () => [done]))?.status, "pending",
+    "a copied input UUID and inner text cannot substitute for the originally accepted paste bytes");
+  fs.writeFileSync(f.successorTranscript, workerRecords);
   const completed = await observe(async () => [done]);
   assert.ok(completed?.status === "completed");
   assert.equal(completed.completion.text, "BG-CHECK-1202");
@@ -2108,6 +2115,70 @@ test("proves Claude native acceptance from one anchored user row regardless of i
   );
   assert.equal(serialized.includes(fixture.workspace), false);
   assert.doesNotMatch(serialized, /\.jsonl|\/projects\//u);
+});
+
+test("Claude 2.1.331 accepts both multiline sends by their own post-anchor UUID despite a reused paste ID", t => {
+  const f = createFixture(t);
+  for (const sample of claude331Pastes) {
+    const root = claude331PastedRoot(sample);
+    f.append([{ ...root, uuid: uuid(9300) }]);
+    const anchor = f.capture();
+    assert.equal(f.detectAcceptance(anchor, sample.text), undefined, "the byte anchor excludes an older identical paste");
+    f.append([root]);
+    const history = claude331PasteHistory(sample, f.workspace, f.sessionId);
+    fs.appendFileSync(path.join(f.claudeHome, "history.jsonl"), jsonLine(history), { mode: 0o600 });
+    const receipt = f.detectAcceptance(anchor, sample.text);
+    assert.equal(receipt?.acceptanceId, sample.uuid);
+    assert.equal(receipt.requestHash, fingerprint(sample.text));
+    assert.notEqual(receipt.requestHash, fingerprint(root.message.content));
+    assert.equal(receipt.metadata?.prompt_uuid, sample.uuid);
+  }
+});
+
+test("Claude managed paste verification rejects lookalikes, extra bytes and ambiguous candidates", t => {
+  const f = createFixture(t);
+  const anchor = f.capture();
+  const sample = claude331Pastes[1], root = claude331PastedRoot(sample), wrapped = root.message.content;
+  const writeContent = (content: string) => f.write([{ ...root, message: { role: "user", content } }]);
+  const evidence = claude331PasteHistory(sample, f.workspace, f.sessionId);
+  const history = path.join(f.claudeHome, "history.jsonl");
+  const writeHistory = (records: unknown[]) => fs.writeFileSync(history, records.map(jsonLine).join(""), { mode: 0o600 });
+  writeContent(wrapped);
+  assert.equal(f.detectAcceptance(anchor, sample.text), undefined, "literal markup alone cannot prove an actual paste");
+  for (const rows of [
+    [{ ...evidence, display: wrapped, pastedContents: {} }],
+    [{ ...evidence, sessionId: uuid(9330) }],
+    [{ ...evidence, project: path.dirname(f.workspace) }],
+    [{ ...evidence, timestamp: evidence.timestamp - 60000 }],
+    [evidence, { ...evidence, timestamp: evidence.timestamp + 1 }]
+  ]) {
+    writeHistory(rows);
+    assert.equal(f.detectAcceptance(anchor, sample.text), undefined);
+  }
+  writeHistory([evidence]);
+  const altered = [
+    "prefix" + wrapped, wrapped + "suffix", wrapped + "\n",
+    wrapped.replace(sample.text, sample.text + " "), wrapped.replace("  空格", " 空格"),
+    wrapped.replace('</pasted_content id="5563">', '</pasted_content id="5564">'),
+    wrapped.replace(sample.text, wrapped), wrapped + wrapped
+  ];
+  for (const content of altered) {
+    writeContent(content);
+    assert.equal(f.detectAcceptance(anchor, sample.text), undefined);
+  }
+  writeContent(wrapped);
+  assert.equal(f.detectAcceptance(anchor, wrapped)?.requestHash, fingerprint(wrapped),
+    "an explicitly requested literal envelope retains its entire text identity");
+  const byHash = detectClaudeTranscriptAcceptanceByHash({ sessionId: f.sessionId, cwd: f.workspace,
+    requestHash: fingerprint(sample.text), startedAt: anchor.captured_at, context: { claudeTranscriptAnchor: anchor, pid: PID }
+  }, { claudeHome: f.claudeHome, agentRows: f.agentRows });
+  assert.equal(byHash, undefined, "a hash-only fallback Watch cannot reinterpret a literal message as a managed paste");
+  f.append([{ ...root, uuid: uuid(9301), message: { role: "user", content: sample.text } }]);
+  assert.throws(() => f.detectAcceptance(anchor, sample.text), /multiple Claude transcript prompts/u,
+    "plain and wrapped roots both claiming this request are ambiguous");
+  f.write([root, { ...root, message: { role: "user", content: "Different input sharing the same UUID" } }]);
+  assert.throws(() => f.detectAcceptance(anchor, sample.text), /no unique input UUID/u,
+    "conflicting records with the same post-anchor UUID cannot prove which input was accepted");
 });
 
 test("dead-process completion treats UUID-less turn records as unverifiable", (t) => {

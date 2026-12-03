@@ -7,6 +7,7 @@ import { isClaudeNativeUuid } from "./claude-native-identity.js";
 import { assertCurrentProcess, readOwnedClaudeArtifact, readRegistry } from "./claude-terminal-registry-observation.js";
 import { claudeTranscriptFileId, ClaudeTranscriptSampleChanged, resolveClaudeTranscriptHome, type ClaudeTranscriptAnchor } from "./claude-transcript-config.js";
 import { orderClaudePrewrittenAttachments } from "./claude-transcript-record-order.js";
+import { inheritedManagedPaste } from "./claude-managed-paste.js";
 import type { TerminalCompletionEvidence, TerminalDurableCompletionRequest } from "./terminal-agent-adapter.js";
 import { isRecord, nonBlankString, recordValue } from "./value-guards.js";
 
@@ -119,19 +120,29 @@ type CompletionWindow =
   | { kind: "first_done"; at: number; earliestFinal: number; requiredPath?: string }
   | { kind: "latest_done"; at: number; earliestFinal: number };
 
+function inheritedWorkerInput(records: WorkerRecord[], source: AcceptedSource, version: string) {
+  const prompts = records.filter(row => row.uuid === source.receipt.acceptanceId);
+  const prompt = prompts[0];
+  if (prompts.length !== 1 || prompt.timestamp !== source.receipt.acceptedAt || prompt.version !== version) return undefined;
+  const managedPaste = source.managedPaste && inheritedManagedPaste(source.managedPaste, prompt);
+  if (source.managedPaste && !managedPaste) return undefined;
+  return { prompt, managedPaste };
+}
+
 function readWorkerTurn(root: string, source: AcceptedSource, sessionId: string, version: string, window: CompletionWindow) {
   const { receipt, anchor, marker } = source;
   const transcript = readWorkerTranscript(root, source, sessionId, window.kind === "first_done" ? window.requiredPath : undefined);
   if (!transcript) return undefined;
   const { records, filename, stat } = transcript;
-  const prompts = records.filter(row => row.uuid === receipt.acceptanceId), prompt = prompts[0];
-  if (prompts.length !== 1 || prompt.timestamp !== receipt.acceptedAt || prompt.version !== version) return undefined;
+  const inherited = inheritedWorkerInput(records, source, version);
+  if (!inherited) return undefined;
+  const { prompt, managedPaste } = inherited;
   const start = records.indexOf(prompt), next = records.slice(start + 1).find(isClaudeRootHumanPrompt);
   if (next && (window.kind === "latest_done" || !(Date.parse(String(next.timestamp)) > window.at))) return undefined;
   const turn = records.slice(start, next ? records.indexOf(next) : undefined);
   if (turn.some(row => row.type === "continued-in")) return undefined;
   const completion = completionFromRecords({
-    records, sessionId, cwd: anchor.cwd, expectedRequestHash: receipt.requestHash,
+    records, managedPaste, sessionId, cwd: anchor.cwd, expectedRequestHash: receipt.requestHash,
     expectedPromptUuid: receipt.acceptanceId, transcriptFileId: claudeTranscriptFileId(sessionId, `${stat.dev}:${stat.ino}`)
   }, { allowClosedToolBatches: true, requireVerifiableCompletionSignal: true });
   if (completion?.outcome !== "success") return undefined;

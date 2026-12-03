@@ -643,6 +643,10 @@
       "owner": "agent-session-core"
     },
     {
+      "path": "src/claude-managed-paste.ts",
+      "owner": "agent-session-core"
+    },
+    {
       "path": "src/claude-managed-send-route.ts",
       "owner": "agent-session-core"
     },

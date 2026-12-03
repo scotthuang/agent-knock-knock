@@ -6,17 +6,18 @@ import os from "node:os";
 import path from "node:path";
 import type { TestContext } from "node:test";
 import { captureClaudeTranscriptAnchor, detectClaudeTranscriptAcceptance } from "../../src/claude-local-transcript-provider.js";
+import { claude331PastedRoot, claude331PasteHistory, type claude331Pastes } from "../fixtures/claude-331-managed-paste.js";
 
 const uuid = (n: number) => `55ee7744-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
 export function createClaudeBackgroundContinuationFixture(t: TestContext, foreground: "parked" | "exited" = "parked",
-  startup: "ordered" | "prewritten_notice" = "ordered", version = "2.1.303") {
+  startup: "ordered" | "prewritten_notice" = "ordered", version = "2.1.303", paste?: typeof claude331Pastes[number]) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "akk-continued-in-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const claudeHome = path.join(root, ".claude"), cwd = path.join(root, "project");
   const pid = foreground === "exited" ? 2147483646 : process.pid, workerPid = process.ppid;
   const jobId = "55ee7744", successor = uuid(42), sessionId = "aabbccdd-0000-4000-8000-000000000001";
-  const requestText = startup === "prewritten_notice" ? "Wait twice and reply BG-CHECK-1202" : "Check build";
+  const requestText = paste?.text ?? (startup === "prewritten_notice" ? "Wait twice and reply BG-CHECK-1202" : "Check build");
   const reply = startup === "prewritten_notice" ? "BG-CHECK-1202" : "Original build finished";
   const requestHash = createHash("sha256").update(requestText).digest("hex");
   const project = path.join(claudeHome, "projects", cwd.replace(/[^a-zA-Z0-9]/gu, "-"));
@@ -31,10 +32,12 @@ export function createClaudeBackgroundContinuationFixture(t: TestContext, foregr
   const context = { pid, sessionId, nativeTakeover: { claude_transcript_anchor: anchor } };
   const request = { sessionId, cwd, requestText, requestHash, startedAt: at(50), context };
   const base = { sessionId, version, cwd, entrypoint: "cli", isSidechain: false };
-  const prompt = { ...base, type: "user", parentUuid: null, uuid: uuid(2), timestamp: at(200),
-    message: { role: "user", content: requestText } };
+  const prompt = { ...base, type: "user", uuid: uuid(2), message: { role: "user", content: requestText },
+    ...(paste && claude331PastedRoot(paste)), parentUuid: null, timestamp: at(200) };
   const jsonl = (rows: unknown[]) => rows.map(row => JSON.stringify(row) + "\n").join("");
   fs.appendFileSync(originTranscript, jsonl([prompt]));
+  if (paste) fs.writeFileSync(path.join(claudeHome, "history.jsonl"),
+    jsonl([claude331PasteHistory(paste, cwd, sessionId, prompt.timestamp)]), { mode: 0o600 });
   const acceptanceEvidence = detectClaudeTranscriptAcceptance(request, { claudeHome, agentRows });
   assert.ok(acceptanceEvidence);
   const handoff = { type: "continued-in", sessionId, continuedInSessionId: successor, timestamp: at(1050) };

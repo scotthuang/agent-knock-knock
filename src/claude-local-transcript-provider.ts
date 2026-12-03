@@ -1,5 +1,6 @@
 import { hasBlockingCompletionWork, hasUnresolvedBackgroundWork } from "./claude-transcript-background-policy.js";
 import { hasClosedClaudeToolBatches } from "./claude-native-transcript-chain.js";
+import { verifyManagedPaste, type VerifiedManagedPaste } from "./claude-managed-paste.js";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -153,6 +154,7 @@ export interface DetectClaudeTranscriptCompletionOptions {
   claudeHome?: string;
   agentRows: readonly ClaudeAgentRow[];
   maxTurnBytes?: number;
+  acceptanceEvidence?: unknown;
 }
 
 export interface ObserveClaudeDeadProcessCompletionOptions
@@ -251,6 +253,7 @@ interface OpenTranscript {
 
 interface ClaudeTranscriptTurnSnapshot {
   anchor: ClaudeTranscriptAnchor;
+  managedPaste?: VerifiedManagedPaste;
   sessionId: string;
   cwd: string;
   expectedRequestHash: string;
@@ -1923,7 +1926,7 @@ export function readAcceptedClaudeContinuationSource(request: TerminalDurableCom
   const receipt = validateTerminalSubmissionAcceptanceEvidence(options.acceptanceEvidence, {
     source: "claude_transcript", nativeThreadId: request.sessionId ?? "", requestHash: request.requestHash ?? ""
   });
-  const snapshot = readClaudeTranscriptTurnSnapshot(request, { claudeHome: options.claudeHome, agentRows: [] },
+  const snapshot = readClaudeTranscriptTurnSnapshot(request, { ...options, agentRows: [] },
     undefined, "durable_fallback", "text_and_hash", receipt.acceptanceId);
   if (!snapshot) return undefined;
   const observed = acceptanceEvidenceFromSnapshot(snapshot);
@@ -1939,7 +1942,7 @@ export function readAcceptedClaudeContinuationSource(request: TerminalDurableCom
       tail.slice(tail.indexOf(marker) + 1).some(record => record.sessionId !== snapshot.sessionId ||
         !["last-prompt", "cost-state"].includes(String(record.type)) ||
         record.uuid !== undefined || record.parentUuid !== undefined || record.message !== undefined)) return undefined;
-  return { anchor: snapshot.anchor, marker, receipt, sourceBytes: snapshot.observedEndOffsetBytes,
+  return { anchor: snapshot.anchor, marker, receipt, managedPaste: snapshot.managedPaste, sourceBytes: snapshot.observedEndOffsetBytes,
     sourceChangeTimeMs: snapshot.observedChangeTimeMs };
 }
 
@@ -2309,16 +2312,22 @@ function readClaudeTranscriptTurnSnapshot(
         "Claude transcript contains no complete post-send records"
       );
     }
-    const fileIdentity = `${opened.stat.dev}:${opened.stat.ino}`;
+    const fileId = transcriptFileId(sessionId, `${opened.stat.dev}:${opened.stat.ino}`);
+    const managedPaste = requestIdentity === "text_and_hash" ? verifyManagedPaste({
+      records, anchor, configDir: path.dirname(projectsRoot), requestHash: expectedRequestHash, fileId,
+      endOffset: opened.stat.size, receipt: options.acceptanceEvidence, expectedUuid: acceptedPromptUuid,
+      conversation: isRecord(request.context) ? request.context.conversation : undefined
+    }, request.requestText) : undefined;
     return {
       anchor,
       records,
+      managedPaste,
       sessionId,
       cwd,
       expectedRequestHash,
       expectedPromptText,
       ...(acceptedPromptUuid ? { expectedPromptUuid: acceptedPromptUuid } : {}),
-      transcriptFileId: transcriptFileId(sessionId, fileIdentity),
+      transcriptFileId: fileId,
       observedEndOffsetBytes: opened.stat.size,
       observedChangeTimeMs: opened.stat.ctimeMs
     };
@@ -2337,10 +2346,10 @@ function managedExecutionDirectoryMatches(value: unknown, sessionCwd: string): b
 }
 
 function matchingManagedPrompt(
-  snapshot: Pick<ClaudeTranscriptTurnSnapshot, "records" | "sessionId" | "cwd" | "expectedRequestHash" | "expectedPromptText" | "expectedPromptUuid">
+  snapshot: Pick<ClaudeTranscriptTurnSnapshot, "records" | "sessionId" | "cwd" | "expectedRequestHash" | "expectedPromptText" | "expectedPromptUuid" | "managedPaste">
 ): TranscriptRecord | undefined {
   const promptCandidates = snapshot.records.filter((record) => {
-    const promptText = userPromptText(record);
+    const promptText = snapshot.managedPaste?.record === record ? snapshot.managedPaste.text : userPromptText(record);
     const exactPromptIdentity = snapshot.expectedPromptUuid
       ? uuidValue(record.uuid) === snapshot.expectedPromptUuid
       : snapshot.expectedPromptText !== undefined
@@ -2371,7 +2380,7 @@ function matchingManagedPrompt(
 }
 
 export function completionFromRecords(
-  snapshot: Pick<ClaudeTranscriptTurnSnapshot, "records" | "sessionId" | "cwd" | "expectedRequestHash" | "expectedPromptText" | "expectedPromptUuid" | "transcriptFileId">,
+  snapshot: Pick<ClaudeTranscriptTurnSnapshot, "records" | "sessionId" | "cwd" | "expectedRequestHash" | "expectedPromptText" | "expectedPromptUuid" | "transcriptFileId" | "managedPaste">,
   options: { requireVerifiableCompletionSignal?: boolean; allowClosedToolBatches?: boolean } = {}
 ): TerminalCompletionEvidence | undefined {
   const {
