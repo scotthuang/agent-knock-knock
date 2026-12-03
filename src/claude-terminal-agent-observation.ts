@@ -12,7 +12,8 @@ import { claudeReaderConfiguration, claudeReaderDiagnostic, claudeReaderNextActi
 import { observeClaudeTerminalRegistry, observeClaudeTerminalRegistryRow, observeClaudeTerminalWindow } from "./claude-terminal-registry-observation.js";
 import { isRecord, nonBlankString } from "./value-guards.js";
 import { CLAUDE_OBSERVATION_TEMPORARILY_UNAVAILABLE } from "./terminal-submission-facts.js";
-import { completedClaudeAgentDiscovery, readClaudeAgentDiscovery } from "./claude-agent-discovery-cache.js";
+import { CLAUDE_AGENT_READER_TIMEOUT_MS, ClaudeAgentReaderError, claudeAgentReaderFailure,
+  completedClaudeAgentDiscovery, parseClaudeAgentList, readClaudeAgentDiscovery } from "./claude-agent-discovery-cache.js";
 
 export interface ClaudeTerminalAgentObservation {
   rows: ClaudeAgentRow[]; rejectedPids: number[]; errors: string[];
@@ -29,7 +30,8 @@ export function claudeTerminalObservationFailure(result: ClaudeTerminalAgentObse
 /** Read failures are not negative process evidence. Identity conflicts remain non-retryable here. */
 export function claudeTerminalObservationError(result: ClaudeTerminalAgentObservation): Error {
   const temporary = result.errors.length > 0 && result.errors.every(code =>
-    ["claude_reader_failed", "claude_reader_unavailable", "claude_registry_registry_unavailable",
+    ["claude_reader_failed", "claude_reader_unavailable", "claude_reader_timeout", "claude_reader_nonzero_exit",
+      "claude_reader_output_limit", "claude_registry_registry_unavailable",
       "claude_registry_sample_changed", "claude_registry_process_observation_unavailable",
       "claude_discovery_snapshot_unavailable"].includes(code));
   return Object.assign(new Error(claudeTerminalObservationFailure(result)), {
@@ -82,17 +84,19 @@ function readerRows(reader: string, root: string, outputs?: ReadonlyMap<string, 
   const cached = outputs?.get(root) ?? (discoverySnapshot ? completedClaudeAgentDiscovery(root, reader) : undefined);
   if (cached instanceof Error) throw cached;
   if (discoverySnapshot && cached === undefined) throw new Error("claude_discovery_snapshot_unavailable");
-  const command = cached === undefined ? spawnSync(reader, ["agents", "--json", "--all"], {
-    encoding: "utf8", timeout: 10_000, maxBuffer: 10 * 1024 * 1024,
-    env: { ...cliEnv(), CLAUDE_CONFIG_DIR: root }
-  }) : { stdout: cached, status: 0, error: undefined };
-  if (command.error || command.status !== 0) throw new Error("claude_reader_failed");
-  let raw: unknown;
-  try { raw = JSON.parse(command.stdout); }
-  catch { throw new Error("claude_reader_invalid_json"); }
-  const values = Array.isArray(raw) ? raw : isRecord(raw) ? raw.agents : undefined;
-  if (!Array.isArray(values) || values.length > 4096) throw new Error("claude_reader_invalid_shape");
-  return normalizeClaudeAgentRows(values).filter(row => !row.kind || row.kind === "interactive");
+  let output = cached;
+  if (output === undefined) {
+    const started = performance.now();
+    const command = spawnSync(reader, ["agents", "--json", "--all"], {
+      encoding: "utf8", timeout: CLAUDE_AGENT_READER_TIMEOUT_MS, killSignal: "SIGKILL", maxBuffer: 10 * 1024 * 1024,
+      env: { ...cliEnv(), CLAUDE_CONFIG_DIR: root }
+    });
+    if (command.error || command.status !== 0) {
+      throw claudeAgentReaderFailure(command.error ?? { code: command.status }, Math.round(performance.now() - started));
+    }
+    output = command.stdout;
+  }
+  return normalizeClaudeAgentRows(parseClaudeAgentList(output, true)).filter(row => !row.kind || row.kind === "interactive");
 }
 function bindRegistryRows(root: string, legacyRoot: string, pid: number, rows: ClaudeAgentRow[]): ClaudeAgentRow[] {
   const registry = observeClaudeTerminalRegistry({ configDir: root, pid, rows });
@@ -117,7 +121,7 @@ export async function readClaudeTerminalAgentsForDiscovery(options: Readonly<Rec
   const outputs = new Map<string, string | Error>();
   await Promise.all([...new Set(config.configDirs.map(canonicalRoot))].map(async root => {
     try { outputs.set(root, await readClaudeAgentDiscovery(root, reader)); }
-    catch { outputs.set(root, new Error("claude_reader_failed")); }
+    catch (error) { outputs.set(root, claudeAgentReaderFailure(error)); }
   }));
   return readTerminalAgents(options, outputs);
 }
@@ -125,11 +129,13 @@ export async function readClaudeTerminalAgentsForDiscovery(options: Readonly<Rec
 function readTerminalAgents(options: Readonly<Record<string, unknown>>,
   outputs?: ReadonlyMap<string, string | Error>): ClaudeTerminalAgentObservation {
   const result: ClaudeTerminalAgentObservation = { rows: [], rejectedPids: [], errors: [] };
-  const fail = (code: string) => {
+  const fail = (code: string, error?: unknown) => {
     if (result.errors.includes(code)) return;
     result.errors.push(code);
     result.next_action = claudeReaderNextAction(result.errors);
     cliRuntimeLog("warn", "claude_agents_list_failed", { code,
+      ...(error instanceof ClaudeAgentReaderError && error.elapsedMs !== undefined
+        ? { elapsed_ms: error.elapsedMs, timeout_ms: CLAUDE_AGENT_READER_TIMEOUT_MS } : {}),
       ...(result.reader ? { reader: result.reader } : {}),
       ...(result.next_action ? { next_action: result.next_action } : {}) });
   };
@@ -149,7 +155,7 @@ function readTerminalAgents(options: Readonly<Record<string, unknown>>,
   for (const root of new Set(config.configDirs.map(canonicalRoot))) {
     let rows: ClaudeAgentRow[];
     try { rows = readerRows(reader, root, outputs, options.listDiscoverySnapshot === true); }
-    catch (error) { fail((error as Error).message); continue; }
+    catch (error) { fail((error as Error).message, error); continue; }
     for (const pid of new Set(rows.map(row => row.pid!))) {
       const locations = sources.get(pid) ?? new Set<string>();
       locations.add(root); sources.set(pid, locations);

@@ -1,7 +1,7 @@
 import path from "node:path";
 
 import type { CodexOpenRootRolloutInventory } from "./agent-session-provider.js";
-import { acceptedClaudeTurnEvidence, observeClaudeBackgroundContinuation } from "./claude-background-continuation.js";
+import { prepareManagedClaudeHandoff } from "./claude-background-continuation-cli.js";
 import { observeClaudeDeadProcessTranscriptCompletion } from
   "./claude-local-transcript-provider.js";
 import { expandHome } from "./cli-command-runtime.js";
@@ -804,12 +804,8 @@ function observeExactCodexDeadProcessRolloutCompletion(
 }
 
 function acceptedClaudeHandoffBeforeDeadStall(request: TerminalDurableCompletionRequest,
-  claudeHome?: string): DurableCompletionBeforeDeadStallObservation | undefined {
-  const evidence = acceptedClaudeTurnEvidence(request);
-  if (!evidence) return undefined;
-  const handoff = observeClaudeBackgroundContinuation(request, {
-    claudeHome, acceptanceEvidence: evidence, foregroundVerifiedDead: true
-  });
+  options: TerminalIdentityCliOptions): DurableCompletionBeforeDeadStallObservation | undefined {
+  const handoff = prepareManagedClaudeHandoff(request, options, true);
   if (handoff?.status === "retryable") return handoff;
   if (handoff?.status === "pending") return { status: "background_pending", backgroundView: handoff.background_view };
   if (handoff?.status === "completed") return { status: "present", completion: handoff.completion };
@@ -859,7 +855,7 @@ async function observeDurableCompletionBeforeDeadStall(
       }
       const request = terminalDurableRequestForConversation(ports, conversation, terminalControl);
       const claudeHome = expandHome(options.claudeHome as string | undefined);
-      const handoff = acceptedClaudeHandoffBeforeDeadStall(request, claudeHome);
+      const handoff = acceptedClaudeHandoffBeforeDeadStall(request, options);
       if (handoff) return handoff;
       return observeClaudeDeadProcessTranscriptCompletion(request, {
         claudeHome, agentRows: [{ pid, startedAt, sessionId, cwd, kind: "interactive", status: "idle" }],

@@ -1,5 +1,7 @@
 import test from "node:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { observeManagedClaudeHandoff } from "../src/claude-background-continuation-cli.js";
 import { createClaudeBackgroundContinuationFixture } from "./support/claude-background-continuation.js";
 import { createTerminalRuntimeCliAdapter } from "../src/terminal-runtime-cli-adapter.js";
 import { TerminalAgentBridge } from "../src/terminal-agent-bridge.js";
@@ -310,6 +312,7 @@ function fakePorts(
       bindingSuperseded: () => undefined,
       storeOperationTimeout: () => undefined,
       storeLeaseTimeout: () => undefined,
+      observeBackgroundContinuation: async () => undefined,
       poll: async () => {
         throw new Error("test did not provide a monitor poll");
       }
@@ -2881,14 +2884,28 @@ test("managed Claude monitor reports a background handoff, then settles the acce
   assert.equal(trace.filter(x => x === "callback.run").length, 1);
 });
 
-for (const transferred of [true, false]) test(transferred
-  ? "accepted Claude monitor reports the job and delivers BG-CHECK-1202 once when a worker prewrites its startup notice"
-  : "accepted Claude monitor with no continuation issues its uncertainty notification before persisting verified-dead stall", {
+for (const scenario of ["legacy", "no_transfer", "public_parked", "public_exited"] as const) test(
+  `accepted Claude monitor delivers the original callback or records a verified-dead stall (${scenario})`, {
   skip: process.platform === "win32"
 }, async t => {
-  const f = createClaudeBackgroundContinuationFixture(t, "exited", transferred ? "prewritten_notice" : "ordered");
+  const transferred = scenario !== "no_transfer", usesReader = scenario.startsWith("public");
+  const parked = scenario === "public_parked";
+  const f = createClaudeBackgroundContinuationFixture(t, parked ? "parked" : "exited",
+    transferred ? "prewritten_notice" : "ordered", usesReader ? "2.1.331" : "2.1.303");
   if (!transferred) writeFileSync(f.originTranscript, readFileSync(f.originTranscript, "utf8").split("\n")[0] + "\n");
-  const options = { claudeHome: f.claudeHome, listDiscoveryOnly: true };
+  const reader = path.join(f.claudeHome, "fixture-reader"), writer = path.join(f.claudeHome, "writer-held");
+  const observations = path.join(f.claudeHome, "reader-observations"), inventory = path.join(f.claudeHome, "inventory");
+  const publicJob = { id: f.jobId, sessionId: f.successor, cwd: f.cwd, kind: "background", startedAt: f.bg.startedAt };
+  if (usesReader) {
+    t.mock.method(Date, "now", () => Date.parse(f.at(9000)));
+    writeFileSync(reader, '#!/bin/sh\nif test -f "$CLAUDE_CONFIG_DIR/writer-held"; then echo locked; else echo released; fi >> "$CLAUDE_CONFIG_DIR/reader-observations"\ncat "$CLAUDE_CONFIG_DIR/inventory"\n', { mode: 0o700 });
+    writeFileSync(inventory, JSON.stringify([{ ...publicJob, state: "working", pid: f.workerPid }]));
+  }
+  async function withWriter<Result>(observe: () => Promise<Result>) {
+    writeFileSync(writer, "");
+    try { return await observe(); } finally { rmSync(writer); }
+  }
+  const options = { claudeHome: f.claudeHome, listDiscoveryOnly: true, ...(usesReader ? { claudeBin: reader } : {}) };
   const control: TerminalControlRef = { ...CONTROL, currentPath: f.cwd, capabilities: ["durable_completion"] };
   const anchor = f.request.context.nativeTakeover.claude_transcript_anchor;
   const processUuid = `claude-pid:${f.pid}:started:${anchor.agent_started_at_ms}`;
@@ -2909,12 +2926,12 @@ for (const transferred of [true, false]) test(transferred
   const bridge = new TerminalAgentBridge({ registry: runtime.createAgentRegistry(), terminalProvider: new StaticTerminalControlProvider({ panes: [] }) });
   const fail = (): never => assert.fail("no stall or local completion should be written for a verified continuation");
   const recovery = new TerminalDispatchRecoveryService<PreparedCallback>({
-    transaction: { verifiedDead: (_request, inspect) => inspect({ scope: {}, conversation: owner, terminalControl: control, messageId: receipt.message_id }),
+    transaction: { verifiedDead: (_request, inspect) => withWriter(() => inspect({ scope: {}, conversation: owner, terminalControl: control, messageId: receipt.message_id })),
       localCompletion: fail },
     authority: {
       assertBinding() {}, basicAcceptedDispatch: () => true, assertAcceptedDispatch() {},
       persistedDeath: () => ({ status: "absent" }), priorStall: () => ({ status: "absent" }), assertLocalCompletion: fail,
-      observeDeath: async () => ({ status: "verified_dead", proof: {
+      observeDeath: async () => parked ? { status: "alive", pid: f.pid } : ({ status: "verified_dead", proof: {
         kind: "exact_pid_absent_from_complete_process_inventory", agent: "claude", pid: f.pid, process_uuid: processUuid,
         conversation_id: owner.conversation_id, session_id: owner.session_id, turn_id: receipt.turn_id, binding_id: "binding-1",
         binding_generation: 1, message_id: receipt.message_id, terminal_control: control,
@@ -2938,10 +2955,17 @@ for (const transferred of [true, false]) test(transferred
     if (polls === 3) {
       writeFileSync(f.jobManifest, JSON.stringify({ ...f.job, state: "done" }));
       writeFileSync(f.timeline, f.jsonl([{ at: f.at(1100), state: "working" }, { at: f.job.firstTerminalAt, state: "done" }]));
-      writeFileSync(f.successorTranscript, f.jsonl(f.targetRows));
+      const laterTask = f.targetRows.findIndex(rec => rec.type === "user" && rec.uuid !== f.acceptanceEvidence.acceptanceId &&
+        typeof (rec.message as { content?: unknown }).content === "string");
+      writeFileSync(f.successorTranscript, f.jsonl(usesReader ? f.targetRows.slice(0, laterTask) : f.targetRows));
+      if (usesReader) writeFileSync(inventory, JSON.stringify([{ ...publicJob, pid: f.workerPid, state: "done" }]));
     }
     const request = identity.terminalDurableRequestForConversation(owner, control);
-    return { kind: "observed", poll: await bridge.monitorPoll({ agent: "claude", terminalControl: control, durableRequest: request }) };
+    return { kind: "observed", poll: await withWriter(() => bridge.monitorPoll({ agent: "claude", terminalControl: control, durableRequest: request })) };
+  };
+  ports.authority.observeBackgroundContinuation = ({ conversation, terminalControl, foregroundVerifiedDead }) => {
+    assert.equal(foregroundVerifiedDead, !parked);
+    return observeManagedClaudeHandoff(identity.terminalDurableRequestForConversation(conversation, terminalControl), options, foregroundVerifiedDead);
   };
   ports.callbacks.verifiedDead = async ({ conversationId, messageId, ...probe }) => {
     deathObservations++;
@@ -2994,21 +3018,35 @@ for (const transferred of [true, false]) test(transferred
   assert.deepEqual(delivered[0].metadata?.background_view, { window_role: "background_view", foreground_pid: f.pid, job_id: f.jobId, worker_pid: f.workerPid });
   for (const expected of [f.jobId, String(f.workerPid)]) assert.ok(delivered[0].body.includes(expected));
   assert.equal(delivered[1].body, "BG-CHECK-1202");
+  if (usesReader) {
+    const reads = readFileSync(observations, "utf8").trim().split("\n");
+    assert.ok(reads.length >= 3, "observe running and independently corroborate done twice");
+    assert.ok(reads.every(phase => phase === "released"), "the public reader must never run under a Store writer");
+  }
 });
 
 test("detector failure notifies without ending monitoring and recovery still delivers completion", async () => {
   const trace: string[] = [];
-  const owner = conversation();
+  const owner = conversation({ claude_transcript_anchor: {}, terminal_bridge_submission: {
+    status: "agent_accepted", message_id: "message-1" } });
+  owner.executor = { ...owner.executor, kind: "claude" };
   const ports = fakePorts(trace, owner);
   let polls = 0;
-  let advisory = false;
+  let advisory = false, probes = 0;
+  const passiveReason = "The foreground displays a background job; its owner is unknown";
+  ports.authority.observeBackgroundContinuation = async ({ foregroundVerifiedDead }) => {
+    assert.equal(foregroundVerifiedDead, false);
+    probes++;
+    return undefined;
+  };
   ports.authority.poll = async () => {
     assert.ok(++polls < 6);
     return { kind: "observed", poll: polls === 1
-      ? { status: { ...status(), capability_limitation: "reader temporarily unavailable" } }
+      ? { status: { ...status(), background_view: { window_role: "background_view", foreground_pid: 42 }, capability_limitation: passiveReason } }
       : { status: status(), completion: COMPLETION } };
   };
   ports.state.persistDetectorDiagnostic = input => {
+    if (input.limitation) assert.equal(input.limitation, passiveReason, "a passive view cannot attribute a handoff to this Turn");
     const diagnostic = { status: input.limitation ? "limited" : "recovered",
       fingerprint: input.fingerprint, notification_message_id: "notice-1" };
     return { conversation: owner, diagnostic,
@@ -3022,6 +3060,7 @@ test("detector failure notifies without ending monitoring and recovery still del
   await runTerminalMonitor({ initialConversation: owner, expectedTerminalMessageId: "message-1",
     configuration: () => CONFIGURATION, lifecycle: { startedRecorded: true }, ports });
   assert.equal(advisory, true);
+  assert.equal(probes, 1);
   assert.equal(trace.includes("state.markStalled"), false);
   assert.equal(trace.filter(item => item === "final.delivered").length, 1);
 });

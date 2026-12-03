@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { isClaudeJobId, type ClaudeBackgroundView } from "./claude-background-view.js";
-import { findClaudeContinuationJobId, observeClaudeBackgroundJob } from "./claude-background-worker.js";
+import { findClaudeContinuationJobId, observeClaudeBackgroundJob, observePublicClaudeBackgroundJob } from "./claude-background-worker.js";
 import { completionFromRecords, isClaudeRootHumanPrompt, readAcceptedClaudeContinuationSource, transcriptAnchorFromContext } from "./claude-local-transcript-provider.js";
 import { isClaudeNativeUuid } from "./claude-native-identity.js";
 import { assertCurrentProcess, readOwnedClaudeArtifact, readRegistry } from "./claude-terminal-registry-observation.js";
@@ -12,6 +12,7 @@ import { isRecord, nonBlankString, recordValue } from "./value-guards.js";
 
 type AcceptedSource = NonNullable<ReturnType<typeof readAcceptedClaudeContinuationSource>>;
 type BackgroundJob = NonNullable<ReturnType<typeof observeClaudeBackgroundJob>>;
+type PublicJob = NonNullable<ReturnType<typeof observePublicClaudeBackgroundJob>>;
 
 function recordsFromJsonl(text: string): Record<string, unknown>[] {
   if (!text.endsWith("\n")) throw new Error("incomplete Claude continuation artifact");
@@ -22,14 +23,14 @@ function recordsFromJsonl(text: string): Record<string, unknown>[] {
   });
 }
 
-function parkedJobId(anchor: ClaudeTranscriptAnchor, root: string, version?: string): string | undefined {
+function parkedJobId(anchor: ClaudeTranscriptAnchor, root: string, version?: string, phase: "prepare" | "verify" = "verify"): string | undefined {
   const row = readRegistry(root, anchor.pid);
   if (row.pid !== anchor.pid || row.sessionId !== anchor.session_id || row.startedAt !== anchor.agent_started_at_ms ||
       row.kind !== "interactive" || row.pidDomain !== process.platform || row.cwd !== anchor.cwd ||
       version !== undefined && row.version !== version ||
       typeof row.procStart !== "string" || Date.parse(row.procStart + " UTC") > anchor.agent_started_at_ms ||
       !isClaudeJobId(row.parkedJobId)) return undefined;
-  assertCurrentProcess({ pid: anchor.pid, processStart: row.procStart.trim().replace(/\s+/gu, " ") });
+  if (phase === "verify") assertCurrentProcess({ pid: anchor.pid, processStart: row.procStart.trim().replace(/\s+/gu, " ") });
   return row.parkedJobId;
 }
 
@@ -95,38 +96,43 @@ function orderWorkerStartupNotice(records: WorkerRecord[], source: AcceptedSourc
   return [...records.slice(0, index), ...records.slice(index + 1, parentIndex + 1), notice, ...records.slice(parentIndex + 1)];
 }
 
-function readWorkerTranscript(root: string, source: AcceptedSource, job: BackgroundJob, jobDone: number) {
-  const { anchor } = source;
-  const project = path.dirname(anchor.relative_path);
-  const filename = job.sessionId + ".jsonl", projectRoot = path.join(root, "projects");
+function uniqueWorkerTranscriptPath(root: string, source: AcceptedSource, sessionId: string) {
+  const project = path.dirname(source.anchor.relative_path);
+  const filename = sessionId + ".jsonl", projectRoot = path.join(root, "projects");
   // Session-directory moves or two plausible transcript files cannot establish a unique handoff.
   const candidates = fs.readdirSync(projectRoot, { withFileTypes: true }).filter(entry =>
     entry.isDirectory() && fs.existsSync(path.join(projectRoot, entry.name, filename)));
   if (candidates.length !== 1 || candidates[0].name !== project) return undefined;
-  const absoluteFile = path.join(projectRoot, project, filename);
-  if (!job.worker && !job.done) return undefined;
-  // A worker which started after the first completion cannot vouch for the earlier writer.
-  const needsManifestPath = !job.worker || job.worker.startedAt > jobDone || (job.done && job.manifestTranscript !== undefined);
-  if (needsManifestPath && job.manifestTranscript !== absoluteFile) return undefined;
-  const artifact = readOwnedClaudeArtifact(root, ["projects", project, filename], 64 * 1024 * 1024, true);
-  const records = orderClaudePrewrittenAttachments(recordsFromJsonl(artifact.text));
-  return { records: orderWorkerStartupNotice(records, source, job.sessionId), filename: absoluteFile, stat: artifact.stat };
+  return path.join(projectRoot, project, filename);
 }
 
-function readWorkerTurn(root: string, source: AcceptedSource, job: BackgroundJob, jobDone: number) {
+function readWorkerTranscript(root: string, source: AcceptedSource, sessionId: string, requiredPath?: string) {
+  const absoluteFile = uniqueWorkerTranscriptPath(root, source, sessionId);
+  if (!absoluteFile || requiredPath !== undefined && requiredPath !== absoluteFile) return undefined;
+  const artifact = readOwnedClaudeArtifact(root, ["projects", path.dirname(source.anchor.relative_path), sessionId + ".jsonl"],
+    64 * 1024 * 1024, true);
+  const records = orderClaudePrewrittenAttachments(recordsFromJsonl(artifact.text));
+  return { records: orderWorkerStartupNotice(records, source, sessionId), filename: absoluteFile, stat: artifact.stat };
+}
+
+type CompletionWindow =
+  | { kind: "first_done"; at: number; earliestFinal: number; requiredPath?: string }
+  | { kind: "latest_done"; at: number; earliestFinal: number };
+
+function readWorkerTurn(root: string, source: AcceptedSource, sessionId: string, version: string, window: CompletionWindow) {
   const { receipt, anchor, marker } = source;
-  const transcript = readWorkerTranscript(root, source, job, jobDone);
+  const transcript = readWorkerTranscript(root, source, sessionId, window.kind === "first_done" ? window.requiredPath : undefined);
   if (!transcript) return undefined;
   const { records, filename, stat } = transcript;
   const prompts = records.filter(row => row.uuid === receipt.acceptanceId), prompt = prompts[0];
-  if (prompts.length !== 1 || prompt.timestamp !== receipt.acceptedAt || prompt.version !== job.version) return undefined;
+  if (prompts.length !== 1 || prompt.timestamp !== receipt.acceptedAt || prompt.version !== version) return undefined;
   const start = records.indexOf(prompt), next = records.slice(start + 1).find(isClaudeRootHumanPrompt);
-  if (next && !(Date.parse(String(next.timestamp)) > jobDone)) return undefined;
+  if (next && (window.kind === "latest_done" || !(Date.parse(String(next.timestamp)) > window.at))) return undefined;
   const turn = records.slice(start, next ? records.indexOf(next) : undefined);
   if (turn.some(row => row.type === "continued-in")) return undefined;
   const completion = completionFromRecords({
-    records, sessionId: job.sessionId, cwd: anchor.cwd, expectedRequestHash: receipt.requestHash,
-    expectedPromptUuid: receipt.acceptanceId, transcriptFileId: claudeTranscriptFileId(job.sessionId, `${stat.dev}:${stat.ino}`)
+    records, sessionId, cwd: anchor.cwd, expectedRequestHash: receipt.requestHash,
+    expectedPromptUuid: receipt.acceptanceId, transcriptFileId: claudeTranscriptFileId(sessionId, `${stat.dev}:${stat.ino}`)
   }, { allowClosedToolBatches: true, requireVerifiableCompletionSignal: true });
   if (completion?.outcome !== "success") return undefined;
   const messageId = completion.metadata?.assistant_message_id;
@@ -134,8 +140,8 @@ function readWorkerTurn(root: string, source: AcceptedSource, job: BackgroundJob
   if (endings.some(row => !isRecord(row.message) || row.message.id !== messageId)) return undefined;
   const final = endings.at(-1);
   const finalTime = Date.parse(String(final?.timestamp)), handoff = Date.parse(String(marker.timestamp));
-  const originalWorkerStart = job.worker && job.worker.startedAt <= jobDone ? job.worker.startedAt : Date.parse(job.jobCreatedAt);
-  if (!(finalTime >= handoff && finalTime <= jobDone && finalTime >= originalWorkerStart &&
+  if (version === "2.1.331" && final?.sessionKind !== "bg") return undefined;
+  if (!(finalTime >= handoff && finalTime <= window.at && finalTime >= window.earliestFinal &&
       Date.parse(String(completion.timestamp)) >= finalTime)) return undefined;
   return { completion, filename, stat };
 }
@@ -175,11 +181,11 @@ function sameJob(expected: BackgroundJob, other: BackgroundJob | undefined): boo
     other.worker?.startedAt === expected.worker?.startedAt && other.worker?.processStart === expected.worker?.processStart;
 }
 
-function readHandoff(request: TerminalDurableCompletionRequest, options: ObserveContinuationOptions) {
+function readHandoff(request: TerminalDurableCompletionRequest, options: ObserveContinuationOptions, phase: "prepare" | "verify" = "verify") {
   const anchor = transcriptAnchorFromContext(request.context);
   if (!anchor?.config_dir || anchor.session_id !== request.sessionId || anchor.cwd !== request.cwd) return undefined;
   const root = resolveClaudeTranscriptHome({ claudeHome: options.claudeHome, anchoredConfigDir: anchor.config_dir });
-  const parked = options.foregroundVerifiedDead ? undefined : parkedJobId(anchor, root);
+  const parked = options.foregroundVerifiedDead ? undefined : parkedJobId(anchor, root, undefined, phase);
   if (!options.foregroundVerifiedDead && !parked) return undefined;
   const source = readAcceptedClaudeContinuationSource(request, options);
   if (!source) return undefined;
@@ -192,23 +198,46 @@ function readHandoff(request: TerminalDurableCompletionRequest, options: Observe
 
 type VerifiedHandoff = NonNullable<ReturnType<typeof readHandoff>>;
 
-function confirmedJobResult(handoff: VerifiedHandoff, target: { jobId: string; cwd: string }, job: BackgroundJob) {
-  const { root, source, successor, continued, parked } = handoff;
+function eligibleDaemonJob(handoff: VerifiedHandoff, job: BackgroundJob | undefined): job is BackgroundJob {
+  return !!job && job.version === handoff.source.receipt.metadata?.claude_version && job.worker?.pid !== handoff.source.anchor.pid &&
+    handoff.accepted <= Date.parse(job.jobCreatedAt) && Date.parse(job.jobCreatedAt) <= handoff.continued;
+}
+
+function handoffJobId(handoff: VerifiedHandoff, version?: string, publicJobId?: string) {
+  if (handoff.parked) return parkedJobId(handoff.source.anchor, handoff.root, version);
+  return publicJobId ?? findClaudeContinuationJobId(handoff.root, handoff.successor);
+}
+
+function confirmedJobResult(handoff: VerifiedHandoff, target: { jobId: string; cwd: string }, job: BackgroundJob,
+  verifiedPublicJobId?: string) {
+  const { root, source, successor, continued } = handoff;
   const jobDone = firstJobCompletion(root, target.jobId, job);
   if (jobDone === undefined || !(continued <= jobDone)) return undefined;
-  const turn = readWorkerTurn(root, source, job, jobDone);
+  if (!job.worker && !job.done) return undefined;
+  const originalWorker = job.worker && job.worker.startedAt <= jobDone ? job.worker : undefined;
+  const needsManifest = !originalWorker || (job.done && job.manifestTranscript !== undefined);
+  if (needsManifest && !job.manifestTranscript) return undefined;
+  const turn = readWorkerTurn(root, source, successor, job.version, {
+    kind: "first_done", at: jobDone, earliestFinal: originalWorker?.startedAt ?? Date.parse(job.jobCreatedAt),
+    requiredPath: needsManifest ? job.manifestTranscript : undefined
+  });
   if (!turn) return undefined;
 
   // Re-sample both ends after parsing. An atomic replacement during observation invalidates the result.
-  const currentId = parked ? parkedJobId(source.anchor, root, job.version) : findClaudeContinuationJobId(root, successor);
+  const currentId = handoffJobId(handoff, job.version, verifiedPublicJobId);
   if (target.jobId !== currentId || !sameJob(job, observeClaudeBackgroundJob(root, target, successor)) ||
       firstJobCompletion(root, target.jobId, job) !== jobDone || !sourceUnchanged(root, source)) return undefined;
+  return settledTurn(handoff, turn, target.jobId, job.worker?.pid);
+}
+
+function settledTurn(handoff: VerifiedHandoff, turn: NonNullable<ReturnType<typeof readWorkerTurn>>, jobId: string, workerPid?: number) {
   const after = fs.lstatSync(turn.filename);
+  if (uniqueWorkerTranscriptPath(handoff.root, handoff.source, handoff.successor) !== turn.filename) return undefined;
   if (after.dev !== turn.stat.dev || after.ino !== turn.stat.ino || after.ctimeMs !== turn.stat.ctimeMs) return undefined;
   return { ...turn.completion, metadata: { ...turn.completion.metadata,
     match: "claude_background_continuation", completion_scope: "accepted_background_continuation",
-    session_id: source.anchor.session_id, background_session_id: successor, background_job_id: target.jobId,
-    ...(job.worker ? { background_worker_pid: job.worker.pid } : {}) } };
+    session_id: handoff.source.anchor.session_id, background_session_id: handoff.successor, background_job_id: jobId,
+    ...(workerPid === undefined ? {} : { background_worker_pid: workerPid }) } };
 }
 
 /** A proved handoff outlives the foreground PID. Neither the job nor the worker is an input target. */
@@ -218,19 +247,86 @@ export function observeClaudeBackgroundContinuation(request: TerminalDurableComp
   try {
     const handoff = readHandoff(request, options);
     if (!handoff) return undefined;
-    const { root, source, successor, accepted, continued, parked } = handoff;
+    const { root, source, successor } = handoff;
     const view: ClaudeBackgroundView = { window_role: "background_view", foreground_pid: source.anchor.pid };
     pending = { status: "pending", background_view: view };
 
-    const jobId = parked ?? findClaudeContinuationJobId(root, successor);
+    const jobId = handoffJobId(handoff);
     if (!jobId) return pending;
     const target = { jobId, cwd: source.anchor.cwd };
     const job = observeClaudeBackgroundJob(root, target, successor);
-    if (!job || job.version !== source.receipt.metadata?.claude_version || job.worker?.pid === source.anchor.pid ||
-        !(accepted <= Date.parse(job.jobCreatedAt) && Date.parse(job.jobCreatedAt) <= continued)) return pending;
+    if (!eligibleDaemonJob(handoff, job)) return pending;
     view.job_id = jobId;
     if (job.worker) view.worker_pid = job.worker.pid;
     const completion = confirmedJobResult(handoff, target, job);
+    return completion ? { status: "completed", completion } : pending;
+  } catch (error) {
+    if (!pending && error instanceof ClaudeTranscriptSampleChanged) return { status: "retryable" };
+    return pending;
+  }
+}
+
+async function confirmedPublicResult(handoff: VerifiedHandoff, job: PublicJob, observeJob: () => Promise<PublicJob | undefined>) {
+  const { root, source, successor, parked } = handoff;
+  const turn = readWorkerTurn(root, source, successor, job.version, {
+    kind: "latest_done", at: Date.now(), earliestFinal: job.startedAt
+  });
+  const confirmed = await observeJob();
+  if (!confirmed || confirmed.state !== "done" || confirmed.id !== job.id || confirmed.startedAt !== job.startedAt ||
+      confirmed.worker?.pid !== job.worker?.pid || confirmed.worker?.processStart !== job.worker?.processStart ||
+      parked && parkedJobId(source.anchor, root, job.version) !== parked || !sourceUnchanged(root, source)) return undefined;
+  if (turn) {
+    const completion = settledTurn(handoff, turn, job.id, job.worker?.pid);
+    return completion && { ...completion, metadata: { ...completion.metadata, background_state_source: "claude_agents_json" } };
+  }
+  // A later task owns the public latest state. Some 2.1.331 jobs still record the original job's first done.
+  const target = { jobId: job.id, cwd: source.anchor.cwd };
+  const daemonJob = observeClaudeBackgroundJob(root, target, successor);
+  if (!eligibleDaemonJob(handoff, daemonJob) || daemonJob.worker?.pid !== confirmed.worker?.pid) return undefined;
+  const completion = confirmedJobResult(handoff, target, daemonJob, confirmed.id);
+  return completion && { ...completion, metadata: { ...completion.metadata, background_state_source: "claude_job_timeline" } };
+}
+
+function acceptanceClaudeVersion(options: ObserveContinuationOptions) {
+  return recordValue(recordValue(options.acceptanceEvidence)?.metadata)?.claude_version;
+}
+
+/** The writer-lock phase only recognizes the accepted handoff. The unlocked verifier rechecks process generations and the reader. */
+export function prepareClaudeBackgroundContinuation(request: TerminalDurableCompletionRequest,
+  options: ObserveContinuationOptions): ClaudeContinuationObservation | undefined {
+  if (acceptanceClaudeVersion(options) !== "2.1.331") return observeClaudeBackgroundContinuation(request, options);
+  try {
+    const handoff = readHandoff(request, options, "prepare");
+    if (!handoff) return undefined;
+    return { status: "pending", background_view: { window_role: "background_view", foreground_pid: handoff.source.anchor.pid,
+      ...(handoff.parked ? { job_id: handoff.parked } : {}) } };
+  } catch (error) {
+    if (error instanceof ClaudeTranscriptSampleChanged) return { status: "retryable" };
+    return undefined;
+  }
+}
+
+/** The public state is the latest turn's state; corroborate its exact input and final answer before settling. */
+export async function observeClaudeBackgroundContinuationWithReader(request: TerminalDurableCompletionRequest,
+  options: ObserveContinuationOptions, readRows: (configDir: string) => Promise<readonly unknown[]>): Promise<ClaudeContinuationObservation | undefined> {
+  const version = acceptanceClaudeVersion(options);
+  if (version !== "2.1.331") return observeClaudeBackgroundContinuation(request, options);
+  let pending: Extract<ClaudeContinuationObservation, { status: "pending" }> | undefined;
+  try {
+    const handoff = readHandoff(request, options);
+    if (!handoff) return undefined;
+    const { root, source, successor, parked } = handoff;
+    const view: ClaudeBackgroundView = { window_role: "background_view", foreground_pid: source.anchor.pid };
+    pending = { status: "pending", background_view: view };
+    const observeJob = async () => observePublicClaudeBackgroundJob(root, await readRows(root), successor,
+      source.anchor.cwd, version, parked);
+    const job = await observeJob();
+    if (!job || job.worker?.pid === source.anchor.pid) return pending;
+    view.job_id = job.id;
+    if (job.worker) view.worker_pid = job.worker.pid;
+    if (job.state === "stopped" || job.state === "failed" || job.state === "done") view.job_state = job.state;
+    if (job.state !== "done") return pending;
+    const completion = await confirmedPublicResult(handoff, job, observeJob);
     return completion ? { status: "completed", completion } : pending;
   } catch (error) {
     if (!pending && error instanceof ClaudeTranscriptSampleChanged) return { status: "retryable" };

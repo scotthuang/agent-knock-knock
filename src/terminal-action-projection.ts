@@ -733,7 +733,7 @@ export function projectBlockingTurn(facts: {
     status: facts.status,
     submission_phase: facts.submissionPhase ?? "unknown",
     ...(facts.status === "stalled" ? { stalled_reason_code:
-      /claude_(?:reader_failed|reader_unavailable|acceptance_observation_unavailable|observation_temporarily_unavailable)/u.test(facts.stalledReason ?? "")
+      /claude_(?:reader_(?:failed|timeout|nonzero_exit|output_limit|unavailable)|acceptance_observation_unavailable|observation_temporarily_unavailable)/u.test(facts.stalledReason ?? "")
         ? "claude_observation_unavailable"
         : (facts.stalledReason ?? "").startsWith("claude_bound_process_missing:")
           ? "claude_bound_process_missing"

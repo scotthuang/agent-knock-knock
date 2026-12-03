@@ -603,6 +603,10 @@
       "owner": "terminal-agent-core"
     },
     {
+      "path": "src/claude-background-continuation-cli.ts",
+      "owner": "terminal-runtime-composition"
+    },
+    {
       "path": "src/claude-background-continuation.ts",
       "owner": "agent-session-core"
     },

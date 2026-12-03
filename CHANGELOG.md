@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- On Claude Code 2.1.331, a managed Turn can verify its background answer using the configured reader's job inventory and the accepted input's transcript when the job lacks a private timeline. A stopped or failed job reports its state to the controller and keeps the Turn's result unconfirmed. Claude List shares one reader invocation per configuration directory and identifies timeouts in its scan diagnostics.
+
 ## 0.16.27 / Pi 0.1.0-poc.35 / DeepSeek Harness 0.1.0-rc.41 — 2026-12-03
 
 - Claude List, Status and managed Turn notifications identify a verified background conversation and report its job and worker identifiers when available.

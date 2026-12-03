@@ -128,10 +128,10 @@ test("reader errors remain observable while unrelated valid catalog rows survive
   await f.run(async () => {
     const result = readClaudeTerminalAgents({});
     assert.equal(result.rows[0].sessionId, f.row.sessionId);
-    assert.deepEqual(result.errors, ["claude_reader_failed"]);
+    assert.deepEqual(result.errors, ["claude_reader_nonzero_exit"]);
     assert.equal(result.reader?.source, "environment");
     assert.equal(result.next_action, undefined);
-    assert.throws(() => f.runtime().loadClaudeAgentRows({ required: true }), /claude_reader_failed/);
+    assert.throws(() => f.runtime().loadClaudeAgentRows({ required: true }), /claude_reader_nonzero_exit/);
   }, { AKK_NATIVE_CLAUDE_CONFIG_DIRS: JSON.stringify([f.root, failedRoot]) });
 });
 

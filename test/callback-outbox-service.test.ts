@@ -1547,6 +1547,20 @@ test(`detector uncertainty is saved in the advisory outbox once without ending t
       backgroundView: view }, notice.diagnostic, NOW.toISOString());
     assert.equal(laterHandoff?.notification_message_id, notice.diagnostic.notification_message_id,
       "stronger evidence for the same job does not require a second advisory");
+    const stopped = { ...view, job_state: "stopped" as const };
+    const stoppedInput = { limitation: "the observed job stopped", fingerprint: "stopped", backgroundView: stopped };
+    const changedState = detectorDiagnostic(stoppedInput, notice.diagnostic, NOW.toISOString());
+    assert.ok(changedState);
+    assert.equal(changedState.notification_message_id, undefined);
+    const stoppedHarness = createHarness();
+    Object.assign(stoppedHarness.conversation, { callback_route: GENERIC_ROUTE });
+    const advisory = prepareDetectorNotification({ conversation: stoppedHarness.conversation, diagnostic: changedState,
+      statePath: STATE_PATH, logPath: LOG_PATH, prepare: input => stoppedHarness.service.prepareStallNotification(input) });
+    assert.match(advisory.prepared?.message.body ?? "", /background job 5ee7cc49 as stopped/u);
+    assert.equal(advisory.prepared?.message.type, "error");
+    assert.equal(detectorDiagnostic(stoppedInput, advisory.diagnostic, NOW.toISOString())?.notification_message_id,
+      advisory.prepared?.message.id);
+
   }
   if (detail.startsWith("claude_acceptance")) {
     assert.match(String((delivery.message as { body: string }).body), /dispatched the task text and Enter.*cannot yet confirm Claude accepted/u);

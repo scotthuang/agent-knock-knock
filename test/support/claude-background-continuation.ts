@@ -10,12 +10,12 @@ import { captureClaudeTranscriptAnchor, detectClaudeTranscriptAcceptance } from 
 const uuid = (n: number) => `55ee7744-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
 export function createClaudeBackgroundContinuationFixture(t: TestContext, foreground: "parked" | "exited" = "parked",
-  startup: "ordered" | "prewritten_notice" = "ordered") {
+  startup: "ordered" | "prewritten_notice" = "ordered", version = "2.1.303") {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "akk-continued-in-")));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const claudeHome = path.join(root, ".claude"), cwd = path.join(root, "project");
   const pid = foreground === "exited" ? 2147483646 : process.pid, workerPid = process.ppid;
-  const jobId = "55ee7744", successor = uuid(42), sessionId = "aabbccdd-0000-4000-8000-000000000001", version = "2.1.303";
+  const jobId = "55ee7744", successor = uuid(42), sessionId = "aabbccdd-0000-4000-8000-000000000001";
   const requestText = startup === "prewritten_notice" ? "Wait twice and reply BG-CHECK-1202" : "Check build";
   const reply = startup === "prewritten_notice" ? "BG-CHECK-1202" : "Original build finished";
   const requestHash = createHash("sha256").update(requestText).digest("hex");

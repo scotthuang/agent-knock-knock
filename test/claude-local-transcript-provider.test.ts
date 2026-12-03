@@ -1,5 +1,5 @@
 import { createClaudeBackgroundContinuationFixture } from "./support/claude-background-continuation.js";
-import { detectClaudeBackgroundContinuationCompletion, observeClaudeBackgroundContinuation } from "../src/claude-background-continuation.js";
+import { detectClaudeBackgroundContinuationCompletion, observeClaudeBackgroundContinuation, observeClaudeBackgroundContinuationWithReader } from "../src/claude-background-continuation.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -100,6 +100,13 @@ test("an exited background worker requires the exact finished daemon manifest an
   fs.mkdirSync(emptyJob, { mode: 0o700 });
   const completed = observe();
   assert.equal(completed?.status, "completed", "an unrelated empty job directory cannot claim this UUID");
+  const scratch = path.join(emptyJob, "tmp");
+  fs.mkdirSync(scratch);
+  assert.equal(observe()?.status, "completed", "a scratch-only job cannot hide another job's exact result");
+  fs.rmdirSync(scratch);
+  fs.symlinkSync(path.dirname(f.jobManifest), scratch);
+  assert.equal(observe()?.status, "pending", "a link to a different job is not a scratch directory");
+  fs.unlinkSync(scratch);
   const otherManifest = path.join(emptyJob, "state.json");
   fs.writeFileSync(otherManifest, JSON.stringify({ ...completedJob, daemonShort: "01234567" }), { mode: 0o600 });
   assert.equal(observe()?.status, "pending", "two manifests claiming the successor are ambiguous");
@@ -141,6 +148,64 @@ test("delayed observation settles the original background turn after a later han
   assert.equal(observe()?.text, "BG-CHECK-1202", "a worker born in a later turn does not determine the original turn's start");
   fs.writeFileSync(f.jobManifest, JSON.stringify({ ...f.job, linkScanPath: f.originTranscript }));
   assert.equal(observe(), undefined, "a later live worker cannot substitute for the original job's transcript identity");
+});
+
+test("Claude public background inventory continues the accepted turn after its foreground and worker exit", {
+  skip: process.platform === "win32"
+}, async t => {
+  const f = createClaudeBackgroundContinuationFixture(t, "exited", "prewritten_notice", "2.1.331");
+  const opts = { ...f, foregroundVerifiedDead: true };
+  const row = { id: f.jobId, sessionId: f.successor, cwd: f.cwd, kind: "background", startedAt: f.bg.startedAt };
+  t.mock.method(Date, "now", () => Date.parse(f.at(9000)));
+  // Some 2.1.331 jobs have no timeline or manifest version. A different live job can have only a tmp directory.
+  const timeline = fs.readFileSync(f.timeline);
+  fs.unlinkSync(f.timeline);
+  fs.writeFileSync(f.jobManifest, JSON.stringify({ ...f.job, cliVersion: undefined, linkScanPath: undefined }));
+  fs.mkdirSync(path.join(path.dirname(path.dirname(f.jobManifest)), "23456789", "tmp"), { recursive: true });
+  const later = f.targetRows.findIndex(rec => rec.type === "user" && rec.uuid !== f.acceptanceEvidence.acceptanceId &&
+    typeof (rec.message as { content?: unknown }).content === "string");
+  assert.ok(later > 0);
+  fs.writeFileSync(f.successorTranscript, f.jsonl(f.targetRows.slice(0, later)));
+  assert.equal(observeClaudeBackgroundContinuation(f.request, opts)?.status, "pending", "old manifest cannot prove the handoff");
+  const running = await observeClaudeBackgroundContinuationWithReader(f.request, opts, async () => [
+    { ...row, state: "working", pid: f.workerPid }]);
+  assert.deepEqual(running, { status: "pending", background_view: {
+    window_role: "background_view", foreground_pid: f.pid, job_id: f.jobId, worker_pid: f.workerPid
+  } });
+  fs.unlinkSync(f.workerRegistry);
+  const done = { ...row, startedAt: Date.parse(f.job.createdAt), state: "done" };
+  const observe = (readRows: () => Promise<readonly unknown[]>) =>
+    observeClaudeBackgroundContinuationWithReader(f.request, opts, readRows);
+  const completed = await observe(async () => [done]);
+  assert.ok(completed?.status === "completed");
+  assert.equal(completed.completion.text, "BG-CHECK-1202");
+  assert.equal(completed.completion.metadata?.prompt_uuid, f.acceptanceEvidence.acceptanceId);
+  assert.equal(completed.completion.metadata?.background_state_source, "claude_agents_json");
+  assert.equal((await observe(async () => [{ ...done, startedAt: Date.parse(f.at(7000)) }]))?.status, "pending",
+    "a generation started after the accepted task's final answer cannot attest it, even when the worker exited");
+  for (const state of ["stopped", "failed"]) {
+    const result = await observe(async () => [{ ...done, state }]);
+    assert.ok(result?.status === "pending");
+    assert.equal(result.background_view.job_state, state);
+  }
+  for (const other of [{ ...done, id: "23456789" }, { ...done, sessionId: f.sessionId }]) {
+    assert.equal((await observe(async () => [done, other]))?.status, "pending", "UUID and short ID must each be unique");
+  }
+  let snapshots = 0;
+  assert.equal((await observe(async () => [{ ...done, state: ++snapshots === 1 ? "done" : "working" }]))?.status,
+    "pending", "a worker resuming during verification invalidates a stale done observation");
+  assert.equal(snapshots, 2);
+  fs.writeFileSync(f.successorTranscript, f.jsonl(f.targetRows));
+  assert.equal((await observe(async () => [done]))?.status, "pending", "a later task's done cannot settle the original input");
+  // The rich /background form still independently records the original task's first done.
+  fs.writeFileSync(f.timeline, timeline, { mode: 0o600 });
+  fs.writeFileSync(f.jobManifest, JSON.stringify({ ...f.job, state: "done" }));
+  const historical = await observe(async () => [done]);
+  assert.ok(historical?.status === "completed");
+  assert.equal(historical.completion.text, "BG-CHECK-1202");
+  assert.equal(historical.completion.metadata?.background_state_source, "claude_job_timeline");
+  assert.equal((await observe(async () => [{ ...done, state: "stopped" }]))?.status, "pending",
+    "private history cannot override the current agent inventory's identity and stopped state");
 });
 
 test("a prewritten Claude startup notice cannot bridge a different task or change conversational ordering", {

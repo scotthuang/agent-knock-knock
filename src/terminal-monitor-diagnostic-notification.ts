@@ -6,7 +6,9 @@ import type { CallbackCliFacade } from "./callback-cli-adapter.js";
 import type { PreparedCallback, CallbackExecutionResult } from "./callback-outbox-service.js";
 import { redactString } from "./runtime-log.js";
 import { recordValue, nonBlankString } from "./value-guards.js";
-import { claudeBackgroundViewMessage, isClaudeBackgroundView, type ClaudeBackgroundView } from "./claude-background-view.js";
+import type { TerminalMonitorPoll } from "./terminal-agent-bridge.js";
+import type { TerminalCompletionEvidence } from "./terminal-agent-adapter.js";
+import { claudeBackgroundContinuationMessage, claudeBackgroundViewMessage, isClaudeBackgroundView, type ClaudeBackgroundView } from "./claude-background-view.js";
 
 /** Called under the Store/state transaction. A diagnostic never ends the Turn. */
 export function prepareDetectorNotification(input: {
@@ -57,7 +59,7 @@ function detectorMessage(conversation: Conversation, diagnostic: Record<string, 
       : `AKK cannot currently confirm the result of Turn ${turnIdForConversation(conversation)}. `) +
       (view ? claudeBackgroundViewMessage(view) + " " : "") +
       (observationUnavailable ? "Claude observation is temporarily unavailable; this is not evidence that the process exited. " : "") +
-      "The task may still be running or may already have finished. Monitoring continues; " +
+      (view?.job_state ? "" : "The task may still be running or may already have finished. ") + "Monitoring continues; " +
       "AKK will send the final result when it can verify it. Do not resend the task just because this notice arrived.",
     metadata: { source: "terminal_bridge", reason: observationUnavailable ? "acceptance_observation_unavailable" : acceptancePending
       ? "acceptance_confirmation_pending" : view ? "claude_background_view" : "completion_detection_unavailable",
@@ -72,8 +74,10 @@ export function detectorDiagnostic(
 ): Record<string, unknown> | undefined {
   if (input.limitation && input.fingerprint) {
     // A previously reported reader outage cannot stand in for the first observed background view.
-    const newlyIdentifiedView = input.backgroundView && !isClaudeBackgroundView(existing?.background_view);
-    const retainNotice = existing?.status === "limited" && !newlyIdentifiedView;
+    const previousView = isClaudeBackgroundView(existing?.background_view) ? existing.background_view : undefined;
+    const newEvidence = input.backgroundView && (!previousView ||
+      input.backgroundView.job_state && input.backgroundView.job_state !== previousView.job_state);
+    const retainNotice = existing?.status === "limited" && !newEvidence;
     return {
       ...(retainNotice && existing.notification_message_id
         ? { notification_message_id: existing.notification_message_id } : {}),
@@ -199,4 +203,14 @@ export function persistDetectorDiagnostic(input: {
     ports.runtime.sleep(Math.max(250, configuration.pollIntervalMs));
     return { proceed: false, takeover: input.takeover };
   }
+}
+
+
+/** Checked background evidence supersedes the foreground-only limitation for this diagnostic and claim. */
+export function withBackgroundObservation(poll: TerminalMonitorPoll, completion?: TerminalCompletionEvidence,
+  view?: ClaudeBackgroundView): TerminalMonitorPoll {
+  if (completion) return { ...poll, completion, durableCompletion: completion };
+  if (view) return { ...poll, status: { ...poll.status, background_view: view,
+    capability_limitation: claudeBackgroundContinuationMessage(view) } };
+  return poll;
 }
