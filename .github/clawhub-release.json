@@ -1,10 +1,10 @@
 {
   "name": "@scotthuang/agent-knock-knock",
-  "version": "0.16.27",
+  "version": "0.16.28",
   "repository": "scotthuang/agent-knock-knock",
-  "commit": "c6cf85ca97bbc578032e40b6fb7a849e7cb21cc9",
-  "asset": "scotthuang-agent-knock-knock-0.16.27.tgz",
-  "sha256": "1780096a0fa3522419f67899c0d92fc4a029f5fa2ba9e83beadf5d764258ae25",
-  "bytes": 4103193,
-  "changelog": "Follows verified Claude background handoffs and reports the final answer to the controller that submitted the original task."
+  "commit": "0db480a321cdd2b1179ee51cab4596596d814745",
+  "asset": "scotthuang-agent-knock-knock-0.16.28.tgz",
+  "sha256": "d6a866864a3cc16418187526cbc5198e9bbaddb9af78bc626d41183601fffe75",
+  "bytes": 4116603,
+  "changelog": "Verified managed multiline input and background completion on Claude Code 2.1.331. The monitor can use the configured reader when the accepted task has no private job timeline."
 }
