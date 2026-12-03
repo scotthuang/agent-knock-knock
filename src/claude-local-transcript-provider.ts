@@ -1,11 +1,11 @@
 import { hasBlockingCompletionWork, hasUnresolvedBackgroundWork } from "./claude-transcript-background-policy.js";
 import { hasClosedClaudeToolBatches } from "./claude-native-transcript-chain.js";
-import { verifyManagedPaste, type VerifiedManagedPaste } from "./claude-managed-paste.js";
+import { captureClaudePasteHistoryBoundary, verifyManagedPaste, type VerifiedManagedPaste } from "./claude-managed-paste.js";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { defaultClaudeHome, claudeTranscriptAnchorFingerprint, ClaudeTranscriptSampleChanged,
-  type ClaudeTranscriptAnchor,
+  validatedClaudePasteHistoryBoundary, type ClaudeTranscriptAnchor,
   claudeTranscriptFileId as transcriptFileId,
   resolveClaudeTranscriptHome, validatedClaudeConfigDir } from
   "./claude-transcript-config.js";
@@ -54,6 +54,7 @@ const NO_FOLLOW_FLAG = typeof fs.constants.O_NOFOLLOW === "number"
 const CLAUDE_HISTORICAL_METADATA_MAX_BYTES = 1024 * 1024;
 
 export interface CaptureClaudeTranscriptAnchorOptions {
+  capturePasteHistory?: boolean;
   sessionId?: string;
   cwd?: string;
   pid?: number;
@@ -702,7 +703,8 @@ export function captureClaudeTranscriptAnchor(
   const claudeHome = resolveClaudeTranscriptHome({
     claudeHome: options.claudeHome, configDir: agent.configDir
   });
-  const configDir = agent.configDir ? { config_dir: claudeHome } : {};
+  const history = options.capturePasteHistory ? captureClaudePasteHistoryBoundary(claudeHome) : undefined;
+  const configDir = { ...(agent.configDir ? { config_dir: claudeHome } : {}), ...(history ? { paste_history_boundary: history } : {}) };
   const projectsRoot = projectsRootPath(claudeHome);
   if (!isRealDirectory(projectsRoot)) {
     if (agent.status === "shell") return undefined;
@@ -2939,6 +2941,7 @@ export function transcriptAnchorFromContext(context: unknown): ClaudeTranscriptA
   const inode = nonEmptyString(value.inode);
   const fileExisted = value.file_existed;
   const configDir = validatedClaudeConfigDir(value.config_dir);
+  const history = validatedClaudePasteHistoryBoundary(value.paste_history_boundary);
   if (
     schemaVersion !== CLAUDE_TRANSCRIPT_ANCHOR_VERSION ||
     !sessionId ||
@@ -2961,6 +2964,7 @@ export function transcriptAnchorFromContext(context: unknown): ClaudeTranscriptA
   return {
     schema_version: CLAUDE_TRANSCRIPT_ANCHOR_VERSION,
     ...(configDir ? { config_dir: configDir } : {}),
+    ...(history ? { paste_history_boundary: history } : {}),
     session_id: sessionId,
     cwd,
     pid,

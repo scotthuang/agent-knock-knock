@@ -117,7 +117,7 @@ function readWorkerTranscript(root: string, source: AcceptedSource, sessionId: s
 }
 
 type CompletionWindow =
-  | { kind: "first_done"; at: number; earliestFinal: number; requiredPath?: string }
+  | { kind: "first_done"; at: number; earliestFinal: number; requiredPath?: string; requireLaterInput?: boolean }
   | { kind: "latest_done"; at: number; earliestFinal: number };
 
 function inheritedWorkerInput(records: WorkerRecord[], source: AcceptedSource, version: string) {
@@ -129,6 +129,25 @@ function inheritedWorkerInput(records: WorkerRecord[], source: AcceptedSource, v
   return { prompt, managedPaste };
 }
 
+function isLinkedWorkerInput(next: WorkerRecord, turn: WorkerRecord[], records: WorkerRecord[], sessionId: string, version: string) {
+  if (next.sessionId !== sessionId || next.sessionKind !== "bg" || next.version !== version) return false;
+  if (uniqueWorkerRecordIndex(records, next.uuid) !== records.indexOf(next)) return false;
+  return isClaudeNativeUuid(next.parentUuid) && turn.some(record => record.uuid === next.parentUuid);
+}
+
+function acceptedWorkerTurnRecords(records: WorkerRecord[], prompt: WorkerRecord, sessionId: string, version: string, window: CompletionWindow) {
+  const start = records.indexOf(prompt);
+  const laterInputs = records.slice(start + 1).filter(isClaudeRootHumanPrompt);
+  const next = laterInputs[0];
+  if (next && (window.kind === "latest_done" || !(Date.parse(String(next.timestamp)) > window.at))) return undefined;
+  const turn = records.slice(start, next ? records.indexOf(next) : undefined);
+  if (window.kind === "first_done" && window.requireLaterInput) {
+    if (laterInputs.length !== 1 || !isLinkedWorkerInput(next, turn, records, sessionId, version)) return undefined;
+  }
+  if (turn.some(row => row.type === "continued-in")) return undefined;
+  return turn;
+}
+
 function readWorkerTurn(root: string, source: AcceptedSource, sessionId: string, version: string, window: CompletionWindow) {
   const { receipt, anchor, marker } = source;
   const transcript = readWorkerTranscript(root, source, sessionId, window.kind === "first_done" ? window.requiredPath : undefined);
@@ -137,10 +156,8 @@ function readWorkerTurn(root: string, source: AcceptedSource, sessionId: string,
   const inherited = inheritedWorkerInput(records, source, version);
   if (!inherited) return undefined;
   const { prompt, managedPaste } = inherited;
-  const start = records.indexOf(prompt), next = records.slice(start + 1).find(isClaudeRootHumanPrompt);
-  if (next && (window.kind === "latest_done" || !(Date.parse(String(next.timestamp)) > window.at))) return undefined;
-  const turn = records.slice(start, next ? records.indexOf(next) : undefined);
-  if (turn.some(row => row.type === "continued-in")) return undefined;
+  const turn = acceptedWorkerTurnRecords(records, prompt, sessionId, version, window);
+  if (!turn) return undefined;
   const completion = completionFromRecords({
     records, managedPaste, sessionId, cwd: anchor.cwd, expectedRequestHash: receipt.requestHash,
     expectedPromptUuid: receipt.acceptanceId, transcriptFileId: claudeTranscriptFileId(sessionId, `${stat.dev}:${stat.ino}`)
@@ -220,7 +237,7 @@ function handoffJobId(handoff: VerifiedHandoff, version?: string, publicJobId?: 
 }
 
 function confirmedJobResult(handoff: VerifiedHandoff, target: { jobId: string; cwd: string }, job: BackgroundJob,
-  verifiedPublicJobId?: string) {
+  publicJob?: PublicJob) {
   const { root, source, successor, continued } = handoff;
   const jobDone = firstJobCompletion(root, target.jobId, job);
   if (jobDone === undefined || !(continued <= jobDone)) return undefined;
@@ -230,12 +247,12 @@ function confirmedJobResult(handoff: VerifiedHandoff, target: { jobId: string; c
   if (needsManifest && !job.manifestTranscript) return undefined;
   const turn = readWorkerTurn(root, source, successor, job.version, {
     kind: "first_done", at: jobDone, earliestFinal: originalWorker?.startedAt ?? Date.parse(job.jobCreatedAt),
-    requiredPath: needsManifest ? job.manifestTranscript : undefined
+    requiredPath: needsManifest ? job.manifestTranscript : undefined, requireLaterInput: !!publicJob && publicJob.state !== "done"
   });
   if (!turn) return undefined;
 
   // Re-sample both ends after parsing. An atomic replacement during observation invalidates the result.
-  const currentId = handoffJobId(handoff, job.version, verifiedPublicJobId);
+  const currentId = handoffJobId(handoff, job.version, publicJob?.id);
   if (target.jobId !== currentId || !sameJob(job, observeClaudeBackgroundJob(root, target, successor)) ||
       firstJobCompletion(root, target.jobId, job) !== jobDone || !sourceUnchanged(root, source)) return undefined;
   return settledTurn(handoff, turn, target.jobId, job.worker?.pid);
@@ -277,24 +294,35 @@ export function observeClaudeBackgroundContinuation(request: TerminalDurableComp
   }
 }
 
+function historicalDaemonJob(handoff: VerifiedHandoff, target: { jobId: string; cwd: string }, job: PublicJob) {
+  if (job.state !== "done" && !job.worker) return undefined;
+  const daemon = observeClaudeBackgroundJob(handoff.root, target, handoff.successor);
+  if (!eligibleDaemonJob(handoff, daemon) || !daemon.firstTerminalAt || daemon.worker?.pid !== job.worker?.pid) return undefined;
+  return daemon;
+}
+
+function samePublicJob(job: PublicJob, observed: PublicJob | undefined): observed is PublicJob {
+  return !!observed && observed.id === job.id && observed.state === job.state && observed.startedAt === job.startedAt &&
+    observed.worker?.pid === job.worker?.pid && observed.worker?.processStart === job.worker?.processStart;
+}
+
 async function confirmedPublicResult(handoff: VerifiedHandoff, job: PublicJob, observeJob: () => Promise<PublicJob | undefined>) {
   const { root, source, successor, parked } = handoff;
-  const turn = readWorkerTurn(root, source, successor, job.version, {
+  const turn = job.state === "done" && readWorkerTurn(root, source, successor, job.version, {
     kind: "latest_done", at: Date.now(), earliestFinal: job.startedAt
   });
+  // Only rich daemon history records the original task's first done while a later task owns the public state.
+  const target = { jobId: job.id, cwd: source.anchor.cwd };
+  const daemonJob = turn ? undefined : historicalDaemonJob(handoff, target, job);
+  if (!turn && !daemonJob) return undefined;
   const confirmed = await observeJob();
-  if (!confirmed || confirmed.state !== "done" || confirmed.id !== job.id || confirmed.startedAt !== job.startedAt ||
-      confirmed.worker?.pid !== job.worker?.pid || confirmed.worker?.processStart !== job.worker?.processStart ||
+  if (!samePublicJob(job, confirmed) ||
       parked && parkedJobId(source.anchor, root, job.version) !== parked || !sourceUnchanged(root, source)) return undefined;
   if (turn) {
     const completion = settledTurn(handoff, turn, job.id, job.worker?.pid);
     return completion && { ...completion, metadata: { ...completion.metadata, background_state_source: "claude_agents_json" } };
   }
-  // A later task owns the public latest state. Some 2.1.331 jobs still record the original job's first done.
-  const target = { jobId: job.id, cwd: source.anchor.cwd };
-  const daemonJob = observeClaudeBackgroundJob(root, target, successor);
-  if (!eligibleDaemonJob(handoff, daemonJob) || daemonJob.worker?.pid !== confirmed.worker?.pid) return undefined;
-  const completion = confirmedJobResult(handoff, target, daemonJob, confirmed.id);
+  const completion = daemonJob && confirmedJobResult(handoff, target, daemonJob, confirmed);
   return completion && { ...completion, metadata: { ...completion.metadata, background_state_source: "claude_job_timeline" } };
 }
 
@@ -336,7 +364,7 @@ export async function observeClaudeBackgroundContinuationWithReader(request: Ter
     view.job_id = job.id;
     if (job.worker) view.worker_pid = job.worker.pid;
     if (job.state === "stopped" || job.state === "failed" || job.state === "done") view.job_state = job.state;
-    if (job.state !== "done") return pending;
+    if (job.state !== "done" && job.state !== "working" && job.state !== "blocked") return pending;
     const completion = await confirmedPublicResult(handoff, job, observeJob);
     return completion ? { status: "completed", completion } : pending;
   } catch (error) {

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { isRecord } from "./value-guards.js";
-import { claudeTranscriptAnchorFingerprint, type ClaudeTranscriptAnchor } from "./claude-transcript-config.js";
+import { claudeTranscriptAnchorFingerprint, type ClaudeTranscriptAnchor, type ClaudePasteHistoryBoundary } from "./claude-transcript-config.js";
 import { terminalBridgeSubmission, validateTerminalSubmissionAcceptanceEvidence } from "./terminal-submission-facts.js";
 
 const HISTORY_TAIL_BYTES = 4 * 1024 * 1024;
@@ -27,8 +27,8 @@ function isOwnedDirectory(entry: fs.Stats, uid: number): boolean {
   return entry.isDirectory() && entry.uid === uid && (entry.mode & 0o022) === 0;
 }
 
-/** Read complete lines from a stable, private, regular file in the bound Claude config directory. */
-function historyTail(configDir: string) {
+/** Use only one stable, owner-private file inside the bound config directory. */
+function withPrivateHistory<T>(configDir: string, read: (fd: number, stat: fs.Stats) => T): T | undefined {
   const uid = process.getuid?.();
   const parent = fs.lstatSync(configDir);
   if (uid === undefined || !isOwnedDirectory(parent, uid)) return undefined;
@@ -39,18 +39,43 @@ function historyTail(configDir: string) {
   try {
     const opened = fs.fstatSync(fd);
     if (!sameInode(before, opened) || before.ctimeMs !== opened.ctimeMs || before.size !== opened.size) return undefined;
-    const start = Math.max(0, before.size - HISTORY_TAIL_BYTES);
-    const buf = Buffer.alloc(before.size - start);
-    if (fs.readSync(fd, buf, 0, buf.length, start) !== buf.length || buf.at(-1) !== 10) return undefined;
+    const result = read(fd, opened);
     const after = fs.lstatSync(file);
     const dir = fs.lstatSync(configDir);
     if (!sameInode(before, after) || before.ctimeMs !== after.ctimeMs || before.size !== after.size ||
         !sameInode(parent, dir) || !isOwnedDirectory(dir, uid)) return undefined;
-    const offset = start ? buf.indexOf(10) + 1 : 0;
-    return { lines: buf.toString("utf8", offset, buf.length - 1).split("\n"), truncated: start > 0 };
+    return result;
   } finally {
     fs.closeSync(fd);
   }
+}
+
+function isLineBoundary(fd: number, offset: number): boolean {
+  const last = Buffer.alloc(1);
+  return offset === 0 || (fs.readSync(fd, last, 0, 1, offset - 1) === 1 && last[0] === 10);
+}
+
+/** A verified pre-Send byte boundary makes a first paste provable even in a large shared history. */
+export function captureClaudePasteHistoryBoundary(configDir: string): ClaudePasteHistoryBoundary | undefined {
+  try {
+    return withPrivateHistory(configDir, (fd, stat) => isLineBoundary(fd, stat.size)
+      ? { device: String(stat.dev), inode: String(stat.ino), offset_bytes: stat.size } : undefined);
+  } catch {
+    return undefined;
+  }
+}
+
+function historyTail(configDir: string, boundary?: ClaudePasteHistoryBoundary) {
+  return withPrivateHistory(configDir, (fd, stat) => {
+    const start = boundary?.offset_bytes ?? Math.max(0, stat.size - HISTORY_TAIL_BYTES);
+    if (boundary && (boundary.device !== String(stat.dev) || boundary.inode !== String(stat.ino) ||
+        start > stat.size || stat.size - start > HISTORY_TAIL_BYTES || !isLineBoundary(fd, start))) return undefined;
+    const buf = Buffer.alloc(stat.size - start);
+    if (fs.readSync(fd, buf, 0, buf.length, start) !== buf.length || buf.at(-1) !== 10) return undefined;
+    const truncated = !boundary && start > 0;
+    const offset = truncated ? buf.indexOf(10) + 1 : 0;
+    return { lines: buf.toString("utf8", offset, buf.length - 1).split("\n"), truncated };
+  });
 }
 
 function isSingleHistoryPaste(entry: Record<string, unknown>, text: string): boolean {
@@ -65,12 +90,12 @@ function isSingleHistoryPaste(entry: Record<string, unknown>, text: string): boo
 
 /** A literal transcript envelope alone cannot prove Claude added it. Corroborate with native paste history. */
 export function hasClaudePasteHistoryWitness(configDir: string, cwd: string, sessionId: string, capturedAt: string,
-  prompt: Record<string, unknown>, expectedText: string): boolean {
+  prompt: Record<string, unknown>, expectedText: string, boundary?: ClaudePasteHistoryBoundary): boolean {
   const sent = Date.parse(capturedAt), at = Date.parse(String(prompt.timestamp));
   if (!Number.isFinite(sent) || !Number.isFinite(at) || at < sent) return false;
   const from = Math.max(sent, at - HISTORY_WINDOW_MS);
   try {
-    const tail = historyTail(configDir);
+    const tail = historyTail(configDir, boundary);
     if (!tail) return false;
     let priorVisible = !tail.truncated;
     let candidate: Record<string, unknown> | undefined;
@@ -137,7 +162,7 @@ export function verifyManagedPaste(input: ManagedPasteInput, text: string | unde
     throw new Error("Claude pasted prompt has no unique input UUID");
   }
   const proved = matchesAcceptedInput(input, record) ||
-    hasClaudePasteHistoryWitness(input.configDir, anchor.cwd, anchor.session_id, anchor.captured_at, record, text);
+    hasClaudePasteHistoryWitness(input.configDir, anchor.cwd, anchor.session_id, anchor.captured_at, record, text, anchor.paste_history_boundary);
   return proved ? { record, text } : undefined;
 }
 

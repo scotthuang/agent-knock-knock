@@ -6,6 +6,12 @@ import path from "node:path";
 /** A transcript sample overlapped a write. It cannot establish absence or completion. */
 export class ClaudeTranscriptSampleChanged extends Error {}
 
+export interface ClaudePasteHistoryBoundary {
+  device: string;
+  inode: string;
+  offset_bytes: number;
+}
+
 export interface ClaudeTranscriptAnchor {
   schema_version: 1;
   session_id: string;
@@ -20,6 +26,19 @@ export interface ClaudeTranscriptAnchor {
   inode?: string;
   /** Verified reader root, private and immutable after capture. */
   config_dir?: string;
+  paste_history_boundary?: ClaudePasteHistoryBoundary;
+}
+
+export function validatedClaudePasteHistoryBoundary(value: unknown): ClaudePasteHistoryBoundary | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === "object" && value !== null &&
+      "device" in value && typeof value.device === "string" && /^\d+$/u.test(value.device) &&
+      "inode" in value && typeof value.inode === "string" && /^\d+$/u.test(value.inode) &&
+      "offset_bytes" in value && typeof value.offset_bytes === "number" &&
+      Number.isSafeInteger(value.offset_bytes) && value.offset_bytes >= 0) {
+    return { device: value.device, inode: value.inode, offset_bytes: value.offset_bytes };
+  }
+  throw new Error("Claude paste history boundary is invalid");
 }
 
 export function defaultClaudeHome(): string {
@@ -67,6 +86,7 @@ export function claudeTranscriptAnchorFingerprint(anchor: ClaudeTranscriptAnchor
     schema: "agent-knock-knock/claude-transcript-acceptance-anchor",
     version: 1,
     ...(anchor.config_dir ? { config_dir: anchor.config_dir } : {}),
+    ...(anchor.paste_history_boundary ? { paste_history_boundary: anchor.paste_history_boundary } : {}),
     session_id: anchor.session_id,
     cwd: anchor.cwd,
     pid: anchor.pid,

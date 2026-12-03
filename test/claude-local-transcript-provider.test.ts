@@ -215,6 +215,44 @@ test("Claude public background inventory continues the accepted turn after its f
     "private history cannot override the current agent inventory's identity and stopped state");
 });
 
+test("Claude 2.1.331 can settle only the accepted first done while a later input is still running", {
+  skip: process.platform === "win32"
+}, async t => {
+  const f = createClaudeBackgroundContinuationFixture(t, "exited", "prewritten_notice", "2.1.331");
+  const row = { id: f.jobId, sessionId: f.successor, cwd: f.cwd, kind: "background", startedAt: f.bg.startedAt, pid: f.workerPid };
+  const laterIndex = f.targetRows.findIndex(rec => rec.type === "user" && rec.uuid !== f.acceptanceEvidence.acceptanceId &&
+    typeof (rec.message as { content?: unknown }).content === "string");
+  assert.ok(laterIndex > 0);
+  const first = f.targetRows.slice(0, laterIndex), later = f.targetRows[laterIndex];
+  const setLater = (...rows: Record<string, unknown>[]) => fs.writeFileSync(f.successorTranscript, f.jsonl([...first, ...rows]));
+  const observe = async (firstState: string, secondState = firstState) => {
+    let reads = 0;
+    const result = await observeClaudeBackgroundContinuationWithReader(f.request, { ...f, foregroundVerifiedDead: true },
+      async () => [{ ...row, state: ++reads === 1 ? firstState : secondState }]);
+    if (result?.status === "completed") assert.equal(reads, 2);
+    return result;
+  };
+  setLater(later); // No answer or completion signal for the later task.
+  for (const state of ["working", "blocked"]) {
+    const observed = await observe(state);
+    assert.ok(observed?.status === "completed");
+    assert.equal(observed.completion.text, "BG-CHECK-1202");
+    assert.equal(observed.completion.metadata?.prompt_uuid, f.acceptanceEvidence.acceptanceId);
+    assert.equal(observed.completion.metadata?.background_state_source, "claude_job_timeline");
+  }
+  assert.equal((await observe("working", "blocked"))?.status, "pending", "the public samples must agree");
+  for (const state of ["stopped", "failed"]) assert.equal((await observe(state))?.status, "pending");
+  setLater();
+  assert.equal((await observe("working"))?.status, "pending", "the live state still belongs to the accepted task");
+  for (const extra of [[{ ...later, timestamp: f.job.firstTerminalAt }], [{ ...later, parentUuid: null }], [later, later]]) {
+    setLater(...extra);
+    assert.equal((await observe("working"))?.status, "pending", "the later input needs a unique, linked root after first done");
+  }
+  setLater(later);
+  fs.writeFileSync(f.jobManifest, JSON.stringify({ ...f.job, firstTerminalAt: f.at(4000) }));
+  assert.equal((await observe("working"))?.status, "pending", "the first completion in the timeline must match the manifest");
+});
+
 test("a prewritten Claude startup notice cannot bridge a different task or change conversational ordering", {
   skip: process.platform === "win32"
 }, t => {
@@ -2135,6 +2173,26 @@ test("Claude 2.1.331 accepts multiline sends by their own post-anchor UUID with 
   }
 });
 
+test("the first managed paste in a fresh Claude session is provable after a large shared history", t => {
+  const f = createFixture(t);
+  const sample = claude331Pastes[2];
+  const history = path.join(f.claudeHome, "history.jsonl");
+  const old = jsonLine({ sessionId: uuid(4100), project: f.workspace, timestamp: 1, display: "x".repeat(4 * 1024 * 1024) });
+  fs.writeFileSync(history, old, { mode: 0o600 });
+  const legacy = f.capture();
+  const anchor = f.capture(true);
+  const witness = jsonLine(claude331PasteHistory(sample, f.workspace, f.sessionId));
+  f.write([claude331PastedRoot(sample)]);
+  fs.appendFileSync(history, witness);
+  assert.equal(f.detectAcceptance(legacy, sample.text), undefined, "an old anchor cannot infer the missing history boundary");
+  assert.equal(f.detectAcceptance(anchor, sample.text)?.acceptanceId, sample.uuid);
+  fs.appendFileSync(history, witness);
+  assert.equal(f.detectAcceptance(anchor, sample.text), undefined, "two post-anchor histories are ambiguous");
+  fs.renameSync(history, history + ".old");
+  fs.writeFileSync(history, old + witness, { mode: 0o600 });
+  assert.equal(f.detectAcceptance(anchor, sample.text), undefined, "a rotated history cannot reuse an old file offset");
+});
+
 test("Claude managed paste verification rejects lookalikes, extra bytes and ambiguous candidates", t => {
   const f = createFixture(t);
   const anchor = f.capture();
@@ -3334,8 +3392,9 @@ function createFixture(
   }];
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-  const capture = () => {
+  const capture = (capturePasteHistory = false) => {
     const anchor = captureClaudeTranscriptAnchor({
+      ...(capturePasteHistory ? { capturePasteHistory } : {}),
       sessionId,
       cwd: workspace,
       pid: PID,
