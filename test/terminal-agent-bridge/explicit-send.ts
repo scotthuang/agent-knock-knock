@@ -1559,19 +1559,20 @@ test("managed user Send recaptures exact empty immediately before text", async (
   });
 
   await t.test("Claude verified footers submit once and prove native acceptance", async (t) => {
-    for (const footerStyle of ["manual", "completed-shell", "context"] as const) for (const userExplicitEnterAfterTextWithoutComposerVeto of [false, true]) {
+    const mode = "  ⏵⏵ bypass permissions on (shift+tab to cycle)";
+    const layouts = [
+      ["manual", "2.1.295", "  ⏸ manual mode on"],
+      ["completed-shell", "2.1.303", "  ⏵⏵ auto mode on · 1 shell · ↓ to manage          new task? /clear to save 362.8k tokens\n                                                                                    Debug"],
+      ["context", "2.1.303", mode + "                          97% context used"],
+      ["agent-count", "2.1.331", mode + " · ← 1 agent                ctrl+y to paste deleted text"]
+    ] as const;
+    for (const [footerStyle, version, idleFooter] of layouts) for (const userExplicitEnterAfterTextWithoutComposerVeto of [false, true]) {
       const completedShell = footerStyle === "completed-shell";
       await t.test(`${footerStyle}: ${userExplicitEnterAfterTextWithoutComposerVeto
         ? "managed explicit Enter" : "strict Composer proof"}`, async (t) => {
-        const version = footerStyle === "manual" ? "2.1.295" : "2.1.303";
         const request = footerStyle !== "manual" ? "Reply with PONG\nDo not run commands or modify files." : "the user's newest managed request";
         const divider = "────────────────────────────────────────────────";
-        // Redacted live 2.1.303 layout: footer is outside the Composer frame.
-        const idleFooter = completedShell
-          ? "  ⏵⏵ auto mode on · 1 shell · ↓ to manage          new task? /clear to save 362.8k tokens\n                                                                                    Debug"
-          : footerStyle === "context" ? "  ⏵⏵ bypass permissions on (shift+tab to cycle)                          97% context used"
-          : "  ⏸ manual mode on";
-        const injectedFooter = idleFooter;
+        const injectedFooter = footerStyle === "agent-count" ? mode + " · ← 1 agent" : idleFooter;
         const history = completedShell ? "✻ Cogitated for 1h 48m 39s · done 19:43 · 1 shell still running\n" : "";
         const root = fs.mkdtempSync(path.join(os.tmpdir(), "akk-manual-send-"));
         t.after(() => fs.rmSync(root, { recursive: true, force: true }));

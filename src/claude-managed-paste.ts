@@ -15,7 +15,7 @@ export function isRecordedManagedPaste(record: Record<string, unknown>, expected
       !isRecord(record.message) || record.message.role !== "user" || typeof record.message.content !== "string") return false;
   if (!expectedText.includes("\n") || expectedText.includes("\r") || /<\/?\s*pasted[_-]content\b/iu.test(expectedText)) return false;
   const text = record.message.content;
-  const id = /^\n\n<pasted_content id="([0-9]{1,10})">\n/u.exec(text)?.[1];
+  const id = /^\n\n<pasted_content id="([0-9a-f]{4})">\n/u.exec(text)?.[1];
   return id !== undefined && text === `\n\n<pasted_content id="${id}">\n${expectedText}\n</pasted_content id="${id}">\n`;
 }
 

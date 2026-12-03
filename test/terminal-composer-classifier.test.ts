@@ -655,3 +655,26 @@ test("Claude context percentage footer is shared by readiness and exact submissi
   }
   assert.equal(claudeUserExplicitReadiness("✻ Working…\n" + frame(mode + "  97% context used")).reason, "foreground_running");
 });
+
+test("Claude 2.1.331 agent count and right-aligned undo hint preserve exact idle composer proof", () => {
+  const mode = "  ⏵⏵ bypass permissions on (shift+tab to cycle)";
+  const undo = "ctrl+y to paste deleted text";
+  const frame = (suffix: string, composer = "❯") =>
+    ["────────────────────────", composer, "────────────────────────", mode + suffix].join("\n");
+  const both = ` · ← 1 agent                ${undo}`;
+  for (const suffix of [" · ← 1 agent", " · ← 2 agents", " · ← 99 agents", " · ← 99+ agents", "                " + undo, both]) {
+    assert.equal(claudeUserExplicitReadiness(frame(suffix)).ready, true, suffix);
+    assert.ok(exactTerminalComposerCapture("claude", frame(suffix), ""), suffix);
+    assert.ok(exactTerminalComposerCapture("claude", frame(suffix, "❯ PONG"), "PONG"), suffix);
+  }
+  const draft = frame(both, "❯ [Pasted text #2 +4 lines]");
+  assert.equal(claudeUserExplicitReadiness(draft).reason, "composer_not_empty");
+  assert.equal(exactTerminalComposerCapture("claude", draft, ""), undefined);
+  assert.equal(claudeUserExplicitReadiness("✻ Ruminating…\n" + frame(both)).reason, "foreground_running");
+  for (const invalid of [" · ← 0 agents", " · ← 01 agent", " · ← 1 agents", " · ← 2 agent", " · ← 100 agents",
+    " · ← 1 agent · ← 1 agent", " " + undo, " · " + undo, "\n" + undo, "                " + undo + " now",
+    both + "\nEnter to select · Esc to cancel", " · esc to interrupt · ← 1 agent"]) {
+    assert.equal(claudeUserExplicitReadiness(frame(invalid)).ready, false, invalid);
+    assert.equal(exactTerminalComposerCapture("claude", frame(invalid, "❯ PONG"), "PONG"), undefined, invalid);
+  }
+});

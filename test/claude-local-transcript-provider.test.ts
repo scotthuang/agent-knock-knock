@@ -2117,7 +2117,7 @@ test("proves Claude native acceptance from one anchored user row regardless of i
   assert.doesNotMatch(serialized, /\.jsonl|\/projects\//u);
 });
 
-test("Claude 2.1.331 accepts both multiline sends by their own post-anchor UUID despite a reused paste ID", t => {
+test("Claude 2.1.331 accepts multiline sends by their own post-anchor UUID with reused or hexadecimal paste IDs", t => {
   const f = createFixture(t);
   for (const sample of claude331Pastes) {
     const root = claude331PastedRoot(sample);
@@ -2138,7 +2138,7 @@ test("Claude 2.1.331 accepts both multiline sends by their own post-anchor UUID 
 test("Claude managed paste verification rejects lookalikes, extra bytes and ambiguous candidates", t => {
   const f = createFixture(t);
   const anchor = f.capture();
-  const sample = claude331Pastes[1], root = claude331PastedRoot(sample), wrapped = root.message.content;
+  const sample = claude331Pastes[2], root = claude331PastedRoot(sample), wrapped = root.message.content;
   const writeContent = (content: string) => f.write([{ ...root, message: { role: "user", content } }]);
   const evidence = claude331PasteHistory(sample, f.workspace, f.sessionId);
   const history = path.join(f.claudeHome, "history.jsonl");
@@ -2159,7 +2159,8 @@ test("Claude managed paste verification rejects lookalikes, extra bytes and ambi
   const altered = [
     "prefix" + wrapped, wrapped + "suffix", wrapped + "\n",
     wrapped.replace(sample.text, sample.text + " "), wrapped.replace("  空格", " 空格"),
-    wrapped.replace('</pasted_content id="5563">', '</pasted_content id="5564">'),
+    wrapped.replace('</pasted_content id="cd69">', '</pasted_content id="cd68">'),
+    ...["123", "12345", "CD69", "cd6g"].map(id => wrapped.replaceAll('id="cd69"', `id="${id}"`)),
     wrapped.replace(sample.text, wrapped), wrapped + wrapped
   ];
   for (const content of altered) {
