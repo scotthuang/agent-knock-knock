@@ -240,6 +240,15 @@ test("Claude 2.1.331 can settle only the accepted first done while a later input
     assert.equal(observed.completion.metadata?.prompt_uuid, f.acceptanceEvidence.acceptanceId);
     assert.equal(observed.completion.metadata?.background_state_source, "claude_job_timeline");
   }
+  const laterHistory = f.targetRows.slice(laterIndex);
+  setLater(...laterHistory, { ...later, parentUuid: laterHistory.at(-1)!.uuid, uuid: "55771100-0000-4000-8000-000000000001",
+    timestamp: f.at(6000), message: { role: "user", content: "Start a third build" } });
+  for (const state of ["working", "blocked"]) {
+    const observed = await observe(state);
+    assert.ok(observed?.status === "completed", "additional distinct tasks after the verified boundary cannot obscure the original");
+    assert.equal(observed.completion.metadata?.prompt_uuid, f.acceptanceEvidence.acceptanceId);
+    assert.equal(observed.completion.text, "BG-CHECK-1202");
+  }
   assert.equal((await observe("working", "blocked"))?.status, "pending", "the public samples must agree");
   for (const state of ["stopped", "failed"]) assert.equal((await observe(state))?.status, "pending");
   setLater();
@@ -2171,6 +2180,39 @@ test("Claude 2.1.331 accepts multiline sends by their own post-anchor UUID with 
     assert.notEqual(receipt.requestHash, fingerprint(root.message.content));
     assert.equal(receipt.metadata?.prompt_uuid, sample.uuid);
   }
+});
+
+test("a saved managed paste receipt follows its original final across later identical inputs", t => {
+  const f = createFixture(t);
+  const sample = claude331Pastes[2], root = claude331PastedRoot(sample);
+  const history = path.join(f.claudeHome, "history.jsonl");
+  fs.writeFileSync(history, "", { mode: 0o600 });
+  const anchor = f.capture(true);
+  f.append([root]);
+  fs.appendFileSync(history, jsonLine(claude331PasteHistory(sample, f.workspace, f.sessionId)));
+  const receipt = f.detectAcceptance(anchor, sample.text);
+  assert.equal(receipt?.acceptanceId, sample.uuid);
+  const end = uuid(9305), version = "2.1.331";
+  const timestamp = new Date(Date.parse(sample.timestamp) + 1000).toISOString();
+  f.append([{ ...assistantRecord({ uuid: uuid(9304), parentUuid: sample.uuid, messageId: uuid(9310),
+    text: "Original final", sessionId: f.sessionId, version }), timestamp },
+    durationRecord({ uuid: end, parentUuid: uuid(9304), timestamp, sessionId: f.sessionId, version })]);
+  fs.unlinkSync(history);
+  const request = { sessionId: f.sessionId, cwd: f.workspace, requestText: sample.text,
+    requestHash: receipt.requestHash, startedAt: STARTED_AT, context: { pid: PID, claudeTranscriptAnchor: anchor,
+      conversation: { native_session_takeover: { terminal_bridge_submission: { status: "agent_accepted", acceptance_evidence: receipt } } } } };
+  const options = { claudeHome: f.claudeHome, agentRows: f.agentRows };
+  for (const later of [
+    { ...root, uuid: uuid(9306), promptId: uuid(9307), parentUuid: end },
+    { ...root, uuid: uuid(9308), promptId: uuid(9309), parentUuid: uuid(9306), message: { role: "user", content: sample.text } }
+  ]) {
+    f.append([{ ...later, timestamp: new Date(Date.parse(timestamp) + 60000).toISOString() }]);
+    const final = detectClaudeTranscriptCompletion(request, options);
+    assert.equal(final?.text, "Original final");
+    assert.equal(final?.metadata?.prompt_uuid, receipt.acceptanceId);
+  }
+  assert.throws(() => f.detectAcceptance(anchor, sample.text), /multiple Claude transcript prompts/u,
+    "identical roots never establish first acceptance without a prior unique receipt");
 });
 
 test("the first managed paste in a fresh Claude session is provable after a large shared history", t => {

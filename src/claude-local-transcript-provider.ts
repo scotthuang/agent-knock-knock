@@ -2315,7 +2315,7 @@ function readClaudeTranscriptTurnSnapshot(
       );
     }
     const fileId = transcriptFileId(sessionId, `${opened.stat.dev}:${opened.stat.ino}`);
-    const managedPaste = requestIdentity === "text_and_hash" ? verifyManagedPaste({
+    const pasteObservation = requestIdentity === "text_and_hash" ? verifyManagedPaste({
       records, anchor, configDir: path.dirname(projectsRoot), requestHash: expectedRequestHash, fileId,
       endOffset: opened.stat.size, receipt: options.acceptanceEvidence, expectedUuid: acceptedPromptUuid,
       conversation: isRecord(request.context) ? request.context.conversation : undefined
@@ -2323,7 +2323,7 @@ function readClaudeTranscriptTurnSnapshot(
     return {
       anchor,
       records,
-      managedPaste,
+      ...pasteObservation,
       sessionId,
       cwd,
       expectedRequestHash,

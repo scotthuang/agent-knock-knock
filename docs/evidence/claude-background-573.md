@@ -57,3 +57,27 @@ The fast tier covers both a parked foreground and an exited foreground,
 worker exit and conflicting identity, a later task's completion, and a
 public job changing between samples. Stopped and failed jobs remain
 unconfirmed. `npm run test:fast` passed 3,627 tests on Node 24.19.0.
+
+## Release review of PR #574
+
+The controller operator's separate production DSH report in
+[PR #574](https://github.com/scotthuang/agent-knock-knock/pull/574) identifies
+its local patch as `a59de1c`. It records one accepted multiline Send and one
+final `BG-CHECK-331-R0`, then a separate accepted foreground Send followed by
+`/background` and one final `BG-CHECK-331-R1`. Continued polling produced no
+second final. Those are operator-reported controller observations on that build.
+
+Two isolated replays on the submitted head
+`10df28108ac051a4dced358b25933bb4ff0f3c4f` exercised cases beyond that run:
+
+| Original accepted turn | Observation on submitted head | Required outcome |
+| --- | --- | --- |
+| The same worker has started two later independent tasks when AKK first observes the original completion | `pending`, despite the first-done record and the original linked answer | Return the original answer when the first later input establishes its turn boundary. |
+| A later human input repeats a multiline paste after the original acceptance receipt was persisted | Multiple matching prompts, so the original answer could not settle | Use the persisted receipt's exact input. Duplicates before acceptance remain ambiguous. |
+
+A separate disposable reader process exercised the actual inventory deadline.
+The first List returned `claude_reader_timeout` after 10,006 ms. Two consumers
+in that List caused one reader invocation. A subsequent List invoked the
+reader again and returned successfully. The published release verification
+records the tested source, package hashes and test counts. The release-review
+replays use synthetic inputs and isolated stores.

@@ -132,38 +132,48 @@ interface ManagedPasteInput {
 }
 
 /** An already accepted UUID may be reread from the same anchored file after history rotation. */
-function matchesAcceptedInput(input: ManagedPasteInput, row: Row): boolean {
+function acceptedInputUuid(input: ManagedPasteInput): string | undefined {
   const submission = terminalBridgeSubmission(input.conversation);
   const saved = input.receipt ?? (submission?.status === "agent_accepted" ? submission.acceptance_evidence : undefined);
-  if (!saved) return false;
+  if (!isRecord(saved) || !isRecord(saved.metadata) || saved.metadata.claude_version !== "2.1.331") return undefined;
   const { anchor } = input;
   const receipt = validateTerminalSubmissionAcceptanceEvidence(saved, {
     source: "claude_transcript", nativeThreadId: anchor.session_id, requestHash: input.requestHash
   });
   const meta = receipt.metadata;
-  return receipt.acceptanceId === row.uuid && receipt.acceptedAt === row.timestamp &&
-    receipt.anchorFingerprint === claudeTranscriptAnchorFingerprint(anchor) && meta?.prompt_uuid === row.uuid &&
-    meta?.claude_version === row.version && meta?.transcript_file_id === input.fileId &&
-    meta?.agent_started_at_ms === anchor.agent_started_at_ms && meta?.anchor_offset_bytes === anchor.offset_bytes &&
-    typeof meta?.observed_end_offset_bytes === "number" && meta.observed_end_offset_bytes > anchor.offset_bytes &&
-    meta.observed_end_offset_bytes <= input.endOffset;
+  const matches = input.records.filter(row => row.uuid === receipt.acceptanceId);
+  const row = matches[0];
+  if (matches.length !== 1 || receipt.acceptedAt !== row.timestamp ||
+      receipt.anchorFingerprint !== claudeTranscriptAnchorFingerprint(anchor) || meta?.prompt_uuid !== row.uuid ||
+      meta?.claude_version !== row.version || meta?.transcript_file_id !== input.fileId ||
+      meta?.agent_started_at_ms !== anchor.agent_started_at_ms || meta?.anchor_offset_bytes !== anchor.offset_bytes ||
+      typeof meta?.observed_end_offset_bytes !== "number" || meta.observed_end_offset_bytes <= anchor.offset_bytes ||
+      meta.observed_end_offset_bytes > input.endOffset) {
+    throw new Error("persisted Claude acceptance evidence does not match the exact anchored prompt");
+  }
+  return receipt.acceptanceId;
 }
 
 /** Keep the captured records intact. Only the one witnessed row gets a second text representation. */
-export function verifyManagedPaste(input: ManagedPasteInput, text: string | undefined): VerifiedManagedPaste | undefined {
+export function verifyManagedPaste(input: ManagedPasteInput, text: string | undefined): {
+  managedPaste?: VerifiedManagedPaste; expectedPromptUuid?: string
+} | undefined {
   if (!text?.includes("\n")) return undefined;
   const { anchor, records } = input;
+  const accepted = acceptedInputUuid(input);
+  const uuid = input.expectedUuid ?? accepted;
+  const selection = uuid ? { expectedPromptUuid: uuid } : {};
   const candidates = records.filter(row => row.sessionId === anchor.session_id &&
-    (!input.expectedUuid || row.uuid === input.expectedUuid) && isRecordedManagedPaste(row, text));
-  if (candidates.length === 0) return undefined;
+    (!uuid || row.uuid === uuid) && isRecordedManagedPaste(row, text));
+  if (candidates.length === 0) return selection;
   if (candidates.length > 1) throw new Error("multiple Claude transcript prompts matched the managed request");
   const record = candidates[0];
   if (typeof record.uuid !== "string" || records.filter(row => row.uuid === record.uuid).length !== 1) {
     throw new Error("Claude pasted prompt has no unique input UUID");
   }
-  const proved = matchesAcceptedInput(input, record) ||
+  const proved = record.uuid === accepted ||
     hasClaudePasteHistoryWitness(input.configDir, anchor.cwd, anchor.session_id, anchor.captured_at, record, text, anchor.paste_history_boundary);
-  return proved ? { record, text } : undefined;
+  return proved ? { ...selection, managedPaste: { record, text } } : selection;
 }
 
 /** The successor copies the accepted root, including the complete wire representation. */

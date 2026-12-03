@@ -137,13 +137,12 @@ function isLinkedWorkerInput(next: WorkerRecord, turn: WorkerRecord[], records: 
 
 function acceptedWorkerTurnRecords(records: WorkerRecord[], prompt: WorkerRecord, sessionId: string, version: string, window: CompletionWindow) {
   const start = records.indexOf(prompt);
-  const laterInputs = records.slice(start + 1).filter(isClaudeRootHumanPrompt);
-  const next = laterInputs[0];
+  const next = records.slice(start + 1).find(isClaudeRootHumanPrompt);
   if (next && (window.kind === "latest_done" || !(Date.parse(String(next.timestamp)) > window.at))) return undefined;
   const turn = records.slice(start, next ? records.indexOf(next) : undefined);
-  if (window.kind === "first_done" && window.requireLaterInput) {
-    if (laterInputs.length !== 1 || !isLinkedWorkerInput(next, turn, records, sessionId, version)) return undefined;
-  }
+  // The first later input bounds this Turn even when the worker subsequently accepts more tasks.
+  if (window.kind === "first_done" && window.requireLaterInput &&
+      (!next || !isLinkedWorkerInput(next, turn, records, sessionId, version))) return undefined;
   if (turn.some(row => row.type === "continued-in")) return undefined;
   return turn;
 }
