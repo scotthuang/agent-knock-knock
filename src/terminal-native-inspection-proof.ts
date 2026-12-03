@@ -286,9 +286,18 @@ const STASH = /\s+(?:Draft restored\s*·\s*)?› stashed\s*$/u;
 const AUXILIARY = /^(?:(?:Draft restored\s*·\s*)?› stashed|[●○◐◉]\s+(?:low|medium|high|xhigh|max|ultracode)\s*·\s*\/effort)$/iu;
 const MODE = /^(?:[⏵⏴⏸]{1,2}\s+(?:manual mode|auto mode|accept edits|bypass permissions|plan mode|don't ask) on(?:\s+\(shift\+tab to cycle\))?|\? for shortcuts)$/u;
 const HINT = /^(?:\? for shortcuts|shift\+tab to cycle|[1-9]\d* shells?|esc to interrupt|← for (?:agents|ag…)|(?:↓ to manage|\(↓ to manage\)))$/u;
+const COUNTED_AGENTS = / · ← (?:1 agent|(?:[2-9]|[1-9]\d|99\+) agents)$/u;
+const PASTE_DELETED_HINT = / {2,}ctrl\+y to paste deleted text$/u;
 
 /** Closed native vocabulary; joining wrapped rows never licenses unknown text. */
 export function knownClaudeComposerFooter(lines: readonly string[]): boolean {
+  // 2.1.331 puts the agent count after the mode, with an optional right-column
+  // undo hint. Only the captured idle layout grants this additional proof.
+  if (lines.length === 1) {
+    const row = lines[0].trim();
+    const mode = row.replace(PASTE_DELETED_HINT, "").replace(COUNTED_AGENTS, "");
+    if (mode !== row && mode !== "? for shortcuts" && MODE.test(mode)) return true;
+  }
   // 2.1.303 right-aligns this native hint beside the mode footer. A separate
   // unknown notification row is not covered by this exact layout proof.
   const rows = lines.map(line => line.trim()

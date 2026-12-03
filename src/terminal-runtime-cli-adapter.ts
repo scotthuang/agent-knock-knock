@@ -17,7 +17,7 @@ import { createClaudeTerminalAgentAdapter, type ClaudeAgentRow } from
   "./claude-terminal-agent-adapter.js";
 import { detectClaudeTranscriptCompletion, detectClaudeTranscriptPendingApproval }
   from "./claude-local-transcript-provider.js";
-import { acceptedClaudeTurnEvidence, detectClaudeBackgroundContinuationCompletion } from "./claude-background-continuation.js";
+import { prepareManagedClaudeHandoff, requiresPublicClaudeHandoffReader } from "./claude-background-continuation-cli.js";
 import {
   cleanProcessText,
   expandHome,
@@ -407,12 +407,9 @@ function terminalAgentRegistry(
             if (typeof pid !== "number") throw error;
             const view = observedClaudeBackgroundView(input, pid, request.cwd);
             if (!view) throw error;
-            const evidence = acceptedClaudeTurnEvidence(request);
-            if (evidence) {
-              const completion = detectClaudeBackgroundContinuationCompletion(request, { claudeHome, acceptanceEvidence: evidence });
-              if (completion) return completion;
-            }
-            throw new ClaudeBackgroundViewError(view);
+            const handoff = prepareManagedClaudeHandoff(request, input.options);
+            if (handoff?.status === "completed") return handoff.completion;
+            throw new ClaudeBackgroundViewError(handoff?.status === "pending" ? handoff.background_view : view);
           }
           return detectClaudeTranscriptCompletion(request, { claudeHome, agentRows });
         }
@@ -427,6 +424,13 @@ function claudeRequestAgentRows(input: CreateTerminalRuntimeCliAdapterInput,
   const pid = isRecord(request.context) ? request.context.pid : undefined;
   if (!Number.isSafeInteger(pid) || Number(pid) < 1) {
     throw new Error("Claude completion observation requires the bound Turn PID");
+  }
+  if (requiresPublicClaudeHandoffReader(request) && !input.dependencies.loadClaudeAgentRows &&
+      !["claudeAgentsJson", "processesJson", "terminalsJson", "terminalScreensJson"].some(key => input.options[key] !== undefined)) {
+    const result = readClaudeTerminalAgent(input.options, Number(pid));
+    if (!result) throw new Error("Claude exact foreground registry observation is unavailable");
+    if (result.errors.length) throw claudeTerminalObservationError(result);
+    return result.rows;
   }
   return claudeAgentRows(input, { required: true, pid: Number(pid) });
 }

@@ -398,6 +398,7 @@ export async function prepareTerminalControlSend(
         });
       } else {
         const admission = captureClaudeManagedSendAdmission({
+          capturePasteHistory: terminalPayload.includes("\n") && preSendRuntime.agentVersion === "2.1.331",
           sessionId: preSendRuntime.sessionId,
           cwd: preSendRuntime.cwd,
           pid: preSendRuntime.pid,

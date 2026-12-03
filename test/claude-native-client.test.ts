@@ -10,6 +10,7 @@ import { discoverClaudeNativeSessions, inspectClaudeNativeSession, type ClaudeNa
 import { ClaudeNativeError, createClaudeNativeConversationId, isClaudeNativeWatchId, parseClaudeNativeConversationId,
   type ClaudeNativeCatalogEntry, type ClaudeNativeIdentity } from "../src/claude-native-identity.js";
 import { buildClaudeNativePeerContent } from "../src/claude-native-peer-envelope.js";
+import { readClaudeAgentDiscovery } from "../src/claude-agent-discovery-cache.js";
 import { runCliCommandExecution } from "../src/cli-runtime-context.js";
 
 const identity: ClaudeNativeIdentity = { configDir: "/tmp/claude-fixture", sessionId: "11111111-1111-4111-8111-111111111111",
@@ -277,22 +278,54 @@ test("native reader launch errors remain distinct from missing roots, output err
       throw Object.assign(new Error("private executable path and environment"), { code });
     } });
     assert.deepEqual(result.sessions, []);
-    assert.deepEqual(result.errors, [{ configDir: root, code: "claude_reader_unavailable" }]);
+    assert.deepEqual(result.errors.map(error => [error.configDir, error.code]), [[root, "claude_reader_unavailable"]]);
   }
   let invoked = false;
   const missing = await discoverClaudeNativeSessions({ ...options, configDirs: [path.join(root, "missing")],
     run: async () => { invoked = true; return "[]"; } });
   assert.equal(invoked, false);
   assert.equal(missing.errors[0].code, "discovery_unavailable");
-  for (const run of [async () => "not-json", async () => {
-    throw Object.assign(new Error("reader timed out"), { code: "ETIMEDOUT" });
-  }]) {
-    assert.equal((await discoverClaudeNativeSessions({ ...options, run })).errors[0].code, "discovery_unavailable");
+  const fail = (code: string | number) => async () => {
+    throw Object.assign(new Error("private reader output"), { code });
+  };
+  for (const [run, code] of [
+    [async () => "private malformed output", "claude_reader_invalid_json"],
+    [async () => "{}", "claude_reader_invalid_shape"],
+    [async () => "[null]", "claude_reader_invalid_shape"],
+    [fail("ETIMEDOUT"), "claude_reader_timeout"],
+    [fail(17), "claude_reader_nonzero_exit"]
+  ] as const) {
+    const { errors } = await discoverClaudeNativeSessions({ ...options, run });
+    assert.equal(errors[0].code, code);
+    assert.doesNotMatch(JSON.stringify(errors), /private (?:reader|malformed) output/u);
   }
   const identityFailure = await discoverClaudeNativeSessions({ ...options, run: async () => JSON.stringify([
     { pid: 1, sessionId: identity.sessionId, kind: "interactive" }
   ]) });
   assert.equal(identityFailure.errors[0].code, "registry_unavailable");
+});
+
+test("one List shares a failed agent inventory across consumers and the next command reads it again", async t => {
+  const f = await fixture();
+  t.after(() => f.cleanup());
+  const root = f.configDir;
+  let attempts = 0;
+  const run = async (file: string, args: string[], env?: NodeJS.ProcessEnv) => {
+    if (file !== "/bin/ps" && ++attempts === 1) throw Object.assign(new Error("private stderr"), { code: "ETIMEDOUT" });
+    return f.options.run!(file, args, env);
+  };
+  await runCliCommandExecution("list", {}, { runtimeLog() {} }, async () => {
+    await assert.rejects(readClaudeAgentDiscovery(root, "claude", run), /claude_reader_timeout/u);
+    const catalog = await discoverClaudeNativeSessions({ ...f.options, claudePath: "claude", run });
+    assert.equal(catalog.errors[0]?.code, "claude_reader_timeout");
+    assert.equal(catalog.sessions.length, 0);
+    assert.equal(attempts, 1);
+  });
+  await runCliCommandExecution("list", {}, { runtimeLog() {} }, async () => {
+    const catalog = await discoverClaudeNativeSessions({ ...f.options, claudePath: "claude", run });
+    assert.equal(catalog.sessions[0]?.sessionId, identity.sessionId);
+    assert.equal(attempts, 2);
+  });
 });
 
 test("Claude peer content fences task-supplied permission claims inside an undeclared outer envelope", () => {

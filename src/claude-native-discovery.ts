@@ -4,7 +4,7 @@ import { lstat, readFile, realpath } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { readClaudeAgentDiscovery } from "./claude-agent-discovery-cache.js";
+import { CLAUDE_AGENT_READER_TIMEOUT_MS, ClaudeAgentReaderError, parseClaudeAgentList, readClaudeAgentDiscovery } from "./claude-agent-discovery-cache.js";
 import { cliExecutionMemoAsync } from "./cli-runtime-context.js";
 import { ClaudeNativeError, createClaudeNativeConversationId, validateClaudeNativeIdentity,
   type ClaudeNativeCatalogEntry, type ClaudeNativeIdentity } from "./claude-native-identity.js";
@@ -19,24 +19,11 @@ export interface ClaudeNativeDiscoveryOptions {
 }
 export interface ClaudeNativeDiscoveryResult {
   sessions: ClaudeNativeCatalogEntry[];
-  errors: Array<{ configDir: string; code: string }>;
+  errors: Array<{ configDir: string; code: string; elapsed_ms?: number; timeout_ms?: number }>;
 }
 export async function runClaudeNativeCommand(file: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
   const result = await execFile(file, args, { env, timeout: 10_000, maxBuffer: 2 * 1024 * 1024, encoding: "utf8" });
   return result.stdout;
-}
-/** Only an executable launch failure establishes that the configured reader is unavailable. */
-async function readClaudeNativeAgentOutput(configDir: string, options: ClaudeNativeDiscoveryOptions): Promise<string> {
-  try {
-    const output = await readClaudeAgentDiscovery(configDir, options.claudePath ?? "claude", options.run);
-    if (Buffer.byteLength(output) > 2 * 1024 * 1024) throw new Error("Claude native discovery exceeds its output limit");
-    return output;
-  } catch (error) {
-    if (error?.code === "ENOENT" || error?.code === "EACCES") {
-      throw new ClaudeNativeError("claude_reader_unavailable", "The configured Claude reader could not be executed");
-    }
-    throw error;
-  }
 }
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new ClaudeNativeError("invalid_registry", "Invalid native session metadata");
@@ -109,15 +96,16 @@ async function discoverConfigDirectory(configured: string, options: ClaudeNative
   let configDir = path.resolve(configured);
   try {
     configDir = await realpath(configDir);
-    const raw: unknown = JSON.parse(await readClaudeNativeAgentOutput(configDir, options));
-    if (!Array.isArray(raw) || raw.length > 4096) throw new ClaudeNativeError("invalid_agent_list", "Invalid Claude agents list");
+    const output = await readClaudeAgentDiscovery(configDir, options.claudePath ?? "claude", options.run);
+    if (Buffer.byteLength(output) > 2 * 1024 * 1024) throw new ClaudeAgentReaderError("claude_reader_output_limit");
+    const raw = parseClaudeAgentList(output);
     // Bounded parallel PID checks retain input ordering without spawning one process per row at once.
+    let malformed = false;
     for (let index = 0; index < raw.length; index += 8) {
       const pending: Array<Promise<ClaudeNativeCatalogEntry | { configDir: string; code: string }>> = [];
-      let malformed: unknown;
       for (const value of raw.slice(index, index + 8)) {
-        let row: Record<string, unknown>;
-        try { row = record(value); } catch (error) { malformed = error; break; }
+        if (!value || typeof value !== "object" || Array.isArray(value)) { malformed = true; continue; }
+        const row = value as Record<string, unknown>;
         if (row.kind !== "interactive") continue;
         pending.push(validateClaudeNativeRegistry(configDir, row, options).catch(error => ({ configDir,
           code: error instanceof ClaudeNativeError ? error.code : "registry_unavailable" })));
@@ -125,9 +113,13 @@ async function discoverConfigDirectory(configured: string, options: ClaudeNative
       for (const value of await Promise.all(pending)) {
         if ("nativeId" in value) sessions.push(value); else errors.push(value);
       }
-      if (malformed) throw malformed;
     }
-  } catch (error) { errors.push({ configDir, code: error instanceof ClaudeNativeError ? error.code : "discovery_unavailable" }); }
+    if (malformed) errors.push({ configDir, code: "claude_reader_invalid_shape" });
+  } catch (error) {
+    if (error instanceof ClaudeAgentReaderError) errors.push({ configDir, code: error.code,
+      ...(error.elapsedMs !== undefined ? { elapsed_ms: error.elapsedMs, timeout_ms: CLAUDE_AGENT_READER_TIMEOUT_MS } : {}) });
+    else errors.push({ configDir, code: error instanceof ClaudeNativeError ? error.code : "discovery_unavailable" });
+  }
   return { sessions, errors };
 }
 async function discoverConfiguredSessions(configDirs: string[], options: ClaudeNativeDiscoveryOptions): Promise<ClaudeNativeDiscoveryResult> {

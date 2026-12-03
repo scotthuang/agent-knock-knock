@@ -1,4 +1,5 @@
 import path from "node:path";
+import { observeManagedClaudeHandoff } from "./claude-background-continuation-cli.js";
 import type { ClaudeBackgroundView } from "./claude-background-view.js";
 import { recoverTimedOutClaudeMonitor } from "./terminal-monitor-timeout-recovery.js";
 import { prepareDetectorNotification, detectorDiagnostic, sameDetectorDiagnostic } from "./terminal-monitor-diagnostic-notification.js";
@@ -621,6 +622,9 @@ class TerminalMonitorStateCliApplication {
         bindingSuperseded: this.#dependencies.runtime.bindingSuperseded,
         storeOperationTimeout: terminalMonitorStoreOperationTimeout,
         storeLeaseTimeout: terminalMonitorStoreLeaseTimeout,
+        observeBackgroundContinuation: ({ conversation, terminalControl, foregroundVerifiedDead }) =>
+          observeManagedClaudeHandoff(this.#dependencies.authority.identity
+            .terminalDurableRequestForConversation(conversation, terminalControl), input.options, foregroundVerifiedDead),
         poll: (request) => pollTerminalMonitor({
           ...request,
           terminalBridge: bridge(),

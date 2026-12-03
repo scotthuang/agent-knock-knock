@@ -1,6 +1,7 @@
-import { deliverDetectorNotification, persistDetectorDiagnostic } from "./terminal-monitor-diagnostic-notification.js";
+import type { ClaudeContinuationObservation } from "./claude-background-continuation.js";
+import { deliverDetectorNotification, persistDetectorDiagnostic, withBackgroundObservation } from "./terminal-monitor-diagnostic-notification.js";
 import { isTemporaryClaudeObservationError } from "./terminal-submission-facts.js";
-import { claudeBackgroundContinuationMessage, type ClaudeBackgroundView } from "./claude-background-view.js";
+import type { ClaudeBackgroundView } from "./claude-background-view.js";
 import { continuesClaudeCompletionObservation, statusWithCompletionDeadline } from "./terminal-monitor-continuation-policy.js";
 import {
   executorForConversation,
@@ -289,6 +290,9 @@ export interface TerminalMonitorServicePorts {
     storeLeaseTimeout(error: unknown):
       | { code: string; lockKind: string }
       | undefined;
+    observeBackgroundContinuation(input: {
+      conversation: Conversation; terminalControl: TerminalControlRef; foregroundVerifiedDead: boolean;
+    }): Promise<ClaudeContinuationObservation | undefined>;
     poll(input: {
       conversation: Conversation;
       terminalControl: TerminalControlRef;
@@ -1092,14 +1096,17 @@ async function observeBackgroundBeforeDiagnostic(input: ObservedPollInput) {
   }
   const observed = await ports.callbacks.verifiedDead({ conversationId: state.conversation.conversation_id,
     messageId: input.currentMessageId, probeContinuation: true });
-  if (observed.observedCompletion) {
-    return { poll: { ...poll, completion: observed.observedCompletion, durableCompletion: observed.observedCompletion }, verifiedDeadChecked: true };
+  let completion = observed.observedCompletion;
+  let view = observed.backgroundView;
+  if ((view || poll.status.background_view) && !completion) {
+    // The dead-process transaction alone authorizes the missing-PID path. Other views require a fresh parked-process check.
+    const dead = observed.backgroundView !== undefined;
+    const result = await ports.authority.observeBackgroundContinuation({ conversation: dead ? observed.conversation : state.conversation,
+      terminalControl: input.terminalControl, foregroundVerifiedDead: dead });
+    if (result?.status === "completed") completion = result.completion;
+    if (result?.status === "pending") view = result.background_view;
   }
-  if (observed.backgroundView) {
-    return { poll: { ...poll, status: { ...poll.status, background_view: observed.backgroundView,
-      capability_limitation: claudeBackgroundContinuationMessage(observed.backgroundView) } }, verifiedDeadChecked: true };
-  }
-  return { poll, verifiedDeadChecked: observed.reason !== "bound_agent_process_death_deferred" };
+  return { poll: withBackgroundObservation(poll, completion, view), verifiedDeadChecked: observed.reason !== "bound_agent_process_death_deferred" };
 }
 
 async function handleObservedPoll(

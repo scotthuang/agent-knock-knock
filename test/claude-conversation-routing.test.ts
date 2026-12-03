@@ -517,6 +517,7 @@ test("managed Send reports unsupported physical footer and the limits of externa
 
 test("stalled Send refuses with classified observation versus confirmed missing-process reasons", async t => {
   for (const [stalledReason, code] of [["claude_reader_failed", "claude_observation_unavailable"],
+    ["claude_reader_timeout", "claude_observation_unavailable"],
     ["claude_bound_process_missing: PID has no matching entry", "claude_bound_process_missing"],
     ["the exact Claude process is absent from the local agent registry", "unclassified_stall_check_status"]]) {
     const f = fixture(t);

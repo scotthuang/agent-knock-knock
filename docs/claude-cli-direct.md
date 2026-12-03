@@ -63,9 +63,13 @@ creation still requires an exact active input. Terminal activity observation is
 a different, best-effort operation and may remain available on an unidentified
 terminal.
 
-If a Claude pane lacks verified identity, List requests one additional fresh
-snapshot from the configured reader, shared across unresolved Claude panes in
-that scan. It applies the same interactive-session and exact process, registry
+List shares one agent inventory per reader and configuration directory during
+a single command, including reader failures. A timeout reports
+`claude_reader_timeout` in `claude_cli_scan.error_codes`. Check
+`claude_cli_scan.complete` before interpreting missing rows. A new List
+refresh starts a new scan. If a Claude pane lacks verified identity, detailed
+List rechecks unresolved panes against current process and registry evidence.
+It applies the same interactive-session and exact process, registry
 and configuration-home checks. It never types into the terminal, promotes a
 background agent, or substitutes a same-directory conversation. If the retry
 cannot establish native identity, the row explains the missing proof and the
@@ -106,6 +110,16 @@ the successor transcript for the accepted input UUID and that input's own final
 answer. It delivers the verified result through the original Turn's callback.
 If the evidence is incomplete, the result remains unconfirmed. A later task in
 the same job cannot settle the original Turn.
+
+On Claude Code 2.1.331, jobs can have different on-disk layouts. The monitor
+can read the configured Claude reader's public job inventory
+(`agents --json --all`) even after the worker exits. It verifies the full
+successor session ID, the accepted input and its own final answer, then
+samples the job again before claiming completion. Some jobs also retain a
+timeline identifying the first completed task. If the job has already run
+another task and that earlier history is unavailable, the original result
+remains unconfirmed. An observed `stopped` or `failed` job produces an
+advisory identifying the job state.
 
 Missing, unsafe, malformed, stale or unreadable evidence does not become a
 background diagnosis. List retains the generic explanation that the current
