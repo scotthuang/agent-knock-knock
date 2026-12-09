@@ -1765,7 +1765,7 @@ test("a cache-backed Claude async-agent turn delivers only its resumed main answ
   skip: process.platform === "win32"
 }, async t => {
   const { claudeAgentPhases } = await import("./support/claude-agent-phases.js");
-  const f = claudeAgentPhases(t, 1, "cached"), h = createHarness();
+  const f = claudeAgentPhases(t, 1, { cachedInput: true }), h = createHarness();
   Object.assign(h.conversation, { ...f.conversation, gateway_method: "agent-knock-knock.callback",
     executor: { ...h.conversation.executor, kind: "claude" } });
   const delivered: string[] = [];

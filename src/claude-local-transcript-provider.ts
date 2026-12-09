@@ -1,5 +1,5 @@
 import { acceptedClaudeTurnEvidence, assertSameClaudeTranscriptAcceptance } from "./claude-accepted-turn.js";
-import { completedClaudeAgentPhase, hasClaudeAgentNotificationForInput } from "./claude-agent-phases.js";
+import { observeClaudeAgentPhase, hasClaudeAgentPhaseForInput } from "./claude-agent-phases.js";
 import { hasBlockingCompletionWork, hasUnresolvedBackgroundWork } from "./claude-transcript-background-policy.js";
 import { hasClosedClaudeToolBatches } from "./claude-native-transcript-chain.js";
 import { captureClaudePasteHistoryBoundary, verifyManagedPaste, type VerifiedManagedPaste } from "./claude-managed-paste.js";
@@ -1841,7 +1841,7 @@ export function detectClaudeTranscriptCompletion(
   }
   const receipt = acceptedClaudeTurnEvidence(request);
   let acceptedAgentRoot: string | undefined;
-  if (isRecord(receipt) && hasClaudeAgentNotificationForInput(snapshot.records, receipt.acceptanceId, isClaudeRootHumanPrompt)) {
+  if (isRecord(receipt) && hasClaudeAgentPhaseForInput(snapshot.records, receipt.acceptanceId, isClaudeRootHumanPrompt)) {
     const saved = validateTerminalSubmissionAcceptanceEvidence(receipt, {
       source: "claude_transcript", nativeThreadId: snapshot.sessionId, requestHash: snapshot.expectedRequestHash
     });
@@ -1906,7 +1906,8 @@ export function observeClaudeDeadProcessTranscriptCompletion(
       snapshot
     );
     const completion = completionFromRecords(snapshot, {
-      requireVerifiableCompletionSignal: true
+      requireVerifiableCompletionSignal: true,
+      acceptedAgentRoot: persistedAcceptance.acceptanceId
     });
     return completion
       ? { status: "present", completion }
@@ -2060,8 +2061,12 @@ export function observeClaudeUserExplicitFallbackTranscript(
         snapshot
       );
     }
+    if (!persistedAcceptance && hasClaudeAgentPhaseForInput(snapshot.records, observedAcceptance.acceptanceId, isClaudeRootHumanPrompt)) {
+      return { status: "pending", acceptance: observedAcceptance, observedEndOffsetBytes: snapshot.observedEndOffsetBytes };
+    }
     const completion = completionFromRecords(snapshot, {
-      requireVerifiableCompletionSignal: true
+      requireVerifiableCompletionSignal: true,
+      acceptedAgentRoot: persistedAcceptance?.acceptanceId, allowPendingAgentPhase: true
     });
     if (!completion) {
       return {
@@ -2357,7 +2362,7 @@ function matchingManagedPrompt(
 
 export function completionFromRecords(
   snapshot: Pick<ClaudeTranscriptTurnSnapshot, "records" | "sessionId" | "cwd" | "expectedRequestHash" | "expectedPromptText" | "expectedPromptUuid" | "transcriptFileId" | "managedPaste">,
-  options: { requireVerifiableCompletionSignal?: boolean; allowClosedToolBatches?: boolean; acceptedAgentRoot?: string } = {}
+  options: { requireVerifiableCompletionSignal?: boolean; allowClosedToolBatches?: boolean; acceptedAgentRoot?: string; allowPendingAgentPhase?: boolean } = {}
 ): TerminalCompletionEvidence | undefined {
   const {
     records,
@@ -2446,7 +2451,8 @@ export function completionFromRecords(
   };
   const phaseEnd = options.acceptedAgentRoot === promptUuid &&
     descendants.every(row => managedExecutionDirectoryMatches(row.cwd, snapshot.cwd))
-    ? completedClaudeAgentPhase(prompt, turnRecords, descendants, isClaudeRootHumanPrompt) : undefined;
+    ? observeClaudeAgentPhase(prompt, turnRecords, descendants, isClaudeRootHumanPrompt) : undefined;
+  if (phaseEnd === "pending") return options.allowPendingAgentPhase ? undefined : absentOrUnverifiable();
   if (descendants.some((record) =>
     record.isSidechain === true ||
     nonEmptyString(record.agentId) !== undefined ||
@@ -2454,7 +2460,7 @@ export function completionFromRecords(
   )) {
     return absentOrUnverifiable();
   }
-  if (hasUnresolvedToolUse(descendants) && (!options.allowClosedToolBatches ||
+  if (hasUnresolvedToolUse(descendants, !!phaseEnd) && (!options.allowClosedToolBatches ||
     !hasClosedClaudeToolBatches(prompt, descendants, sessionId, isClaudeRootHumanPrompt))) {
     return absentOrUnverifiable();
   }
@@ -3254,7 +3260,7 @@ function userPromptText(record: TranscriptRecord): string | undefined {
   return typeof content === "string" ? content : undefined;
 }
 
-function hasUnresolvedToolUse(records: readonly TranscriptRecord[]): boolean {
+function hasUnresolvedToolUse(records: readonly TranscriptRecord[], closedAgentPhases = false): boolean {
   const toolUses = new Map<string, { count: number; ownerUuid?: string }>();
   const toolResults = new Map<string, {
     count: number;
@@ -3302,7 +3308,7 @@ function hasUnresolvedToolUse(records: readonly TranscriptRecord[]): boolean {
       return toolUse.count !== 1 ||
         result?.count !== 1 ||
         !toolUse.ownerUuid ||
-        result.parentUuid !== toolUse.ownerUuid ||
+        (!closedAgentPhases && result.parentUuid !== toolUse.ownerUuid) ||
         result.sourceAssistantUuid !== toolUse.ownerUuid;
     }) ||
     [...toolResults].some(([id, result]) =>
