@@ -1761,11 +1761,11 @@ test("deduplicated detector notice preserves the new diagnostic without claiming
   assert.equal(h.order.length, operations, "the same degraded episode does not prepare again per poll");
 });
 
-test("a managed Claude async-agent turn delivers only the resumed main answer across repeated polls", {
+test("a cache-backed Claude async-agent turn delivers only its resumed main answer after cache eviction", {
   skip: process.platform === "win32"
 }, async t => {
   const { claudeAgentPhases } = await import("./support/claude-agent-phases.js");
-  const f = claudeAgentPhases(t), h = createHarness();
+  const f = claudeAgentPhases(t, 1, "cached"), h = createHarness();
   Object.assign(h.conversation, { ...f.conversation, gateway_method: "agent-knock-knock.callback",
     executor: { ...h.conversation.executor, kind: "claude" } });
   const delivered: string[] = [];

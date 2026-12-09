@@ -1,14 +1,20 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
+import { createHash } from "node:crypto";
+import { claude331CachedHistory, claude331CachedPaste, claude331PastedRoot } from "../fixtures/claude-331-managed-paste.js";
 import type { TestContext } from "node:test";
 import { detectClaudeTranscriptAcceptance, detectClaudeTranscriptCompletion } from "../../src/claude-local-transcript-provider.js";
 import { claudeMonitorIncident } from "./claude-monitor-incident.js";
 
-export function claudeAgentPhases(t: TestContext, children = 1) {
+export function claudeAgentPhases(t: TestContext, children = 1, input: "typed" | "cached" = "typed") {
   const f = claudeMonitorIncident(t);
   f.write(false, false);
   f.row.status = "idle";
-  const { sessionId, cwd, requestHash } = f.request;
+  const { sessionId, cwd } = f.request;
+  const requestText = input === "cached" ? claude331CachedPaste.text : f.request.requestText;
+  const requestHash = createHash("sha256").update(requestText).digest("hex");
+  const sent = { ...f.request, requestText, requestHash };
   const opts = { claudeHome: f.home, agentRows: [f.row] };
   const append = (row: Record<string, unknown>) => fs.appendFileSync(f.file, JSON.stringify(row) + "\n");
   let n = 0;
@@ -17,15 +23,27 @@ export function claudeAgentPhases(t: TestContext, children = 1) {
     type, sessionId, cwd, version: "2.1.331", entrypoint: "cli", isSidechain: false,
     parentUuid: uuid(n), uuid: uuid(++n), timestamp: new Date(Date.parse("2026-11-10T09:18:43Z") + n * 1000).toISOString()
   });
-  const root = { ...row("user"), promptId: uuid(100), message: { role: "user", content: f.request.requestText } };
+  const nativeInput = input === "cached"
+    ? claude331PastedRoot(claude331CachedPaste)
+    : { message: { role: "user", content: requestText } };
+  const root = { ...nativeInput, ...row("user"), promptId: uuid(100) };
+  if (input === "cached") {
+    const history = claude331CachedHistory(cwd, sessionId, root.timestamp);
+    fs.writeFileSync(path.join(f.home, "history.jsonl"), JSON.stringify(history) + "\n", { mode: 0o600 });
+    const cache = path.join(f.home, "paste-cache");
+    fs.mkdirSync(cache);
+    const hash = history.pastedContents[claude331CachedPaste.slot].contentHash;
+    fs.writeFileSync(path.join(cache, hash + ".txt"), requestText, { mode: 0o600 });
+  }
   append(root);
-  const proof = detectClaudeTranscriptAcceptance(f.request, opts);
+  const proof = detectClaudeTranscriptAcceptance(sent, opts);
   assert.equal(proof?.acceptanceId, root.uuid);
+  if (input === "cached") fs.rmSync(path.join(f.home, "paste-cache"), { recursive: true });
   const submission = { ...f.takeover.terminal_bridge_submission, acceptance_evidence: proof,
     turn_id: "turn-a", native_thread_id: sessionId, executor_kind: "claude", request_hash: requestHash };
   const takeover = { ...f.takeover, terminal_bridge_submission: submission };
   const conversation = { turn_id: "turn-a", native_thread_id: sessionId, status: "waiting_for_agent", native_session_takeover: takeover };
-  const request = { ...f.request, context: { ...f.request.context, conversation, nativeTakeover: takeover } };
+  const request = { ...sent, context: { ...f.request.context, conversation, nativeTakeover: takeover } };
   const assistant = (text: string) => {
     const r = row("assistant");
     return { ...r, message: { id: r.uuid, role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text }] } };
