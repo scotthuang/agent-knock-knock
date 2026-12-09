@@ -1,5 +1,5 @@
 import { createClaudeBackgroundContinuationFixture } from "./support/claude-background-continuation.js";
-import { claude331PastedRoot, claude331PasteHistory, claude331Pastes } from "./fixtures/claude-331-managed-paste.js";
+import { claude331CachedHistory, claude331CachedPaste, claude331PastedRoot, claude331PasteHistory, claude331Pastes } from "./fixtures/claude-331-managed-paste.js";
 import { detectClaudeBackgroundContinuationCompletion, observeClaudeBackgroundContinuation, observeClaudeBackgroundContinuationWithReader } from "../src/claude-background-continuation.js";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -2235,6 +2235,79 @@ test("the first managed paste in a fresh Claude session is provable after a larg
   assert.equal(f.detectAcceptance(anchor, sample.text), undefined, "a rotated history cannot reuse an old file offset");
 });
 
+test("Claude cached paste acceptance requires a unique history witness and exact bytes in the owned cache", {
+  skip: process.platform === "win32"
+}, t => {
+  const f = createFixture(t);
+  const sample = claude331CachedPaste;
+  const history = path.join(f.claudeHome, "history.jsonl");
+  fs.writeFileSync(history, "", { mode: 0o600 });
+  const anchor = f.capture(true);
+  const row = claude331CachedHistory(f.workspace, f.sessionId);
+  const slot = row.pastedContents[sample.slot];
+  const writeHistory = (...rows: unknown[]) => fs.writeFileSync(history, rows.map(jsonLine).join(""));
+  const cache = path.join(f.claudeHome, "paste-cache");
+  const file = path.join(cache, slot.contentHash + ".txt");
+  fs.mkdirSync(cache, { mode: 0o755 });
+  f.write([claude331PastedRoot(sample)]);
+  writeHistory(row);
+  const accept = () => f.detectAcceptance(anchor, sample.text);
+  assert.equal(accept(), undefined, "a cache key alone is not evidence");
+  fs.writeFileSync(file, sample.text.replace("  two", "\t two"), { mode: 0o600 });
+  assert.equal(accept(), undefined, "a whitespace change invalidates the cache witness");
+  fs.writeFileSync(file, sample.text + "\n");
+  assert.equal(accept(), undefined, "the expected bytes as a prefix cannot authenticate a longer cache file");
+  fs.writeFileSync(file, sample.text);
+  assert.equal(accept()?.acceptanceId, sample.uuid);
+  const original = fs.statSync(file);
+  const fstat = fs.fstatSync;
+  let replaced = false;
+  const hook = t.mock.method(fs, "fstatSync", (fd: number) => {
+    const opened = fstat(fd);
+    if (!replaced && opened.dev === original.dev && opened.ino === original.ino) {
+      replaced = true;
+      fs.writeFileSync(file + ".next", sample.text, { mode: 0o600 });
+      fs.renameSync(file + ".next", file);
+    }
+    return opened;
+  });
+  try {
+    assert.equal(accept(), undefined, "even identical cache bytes cannot authorize an inode swap during sampling");
+    assert.ok(replaced);
+  } finally {
+    hook.mock.restore();
+  }
+  assert.equal(accept()?.acceptanceId, sample.uuid, "the next stable sample can succeed");
+
+  for (const contentHash of ["../paste-cache/" + slot.contentHash, slot.contentHash.toUpperCase(), "1234567890abcdef"]) {
+    const alternate = path.join(cache, contentHash + ".txt");
+    if (!fs.existsSync(alternate)) fs.writeFileSync(alternate, sample.text, { mode: 0o600 });
+    writeHistory({ ...row, pastedContents: { [sample.slot]: { ...slot, contentHash } } });
+    assert.equal(accept(), undefined, "invalid cache keys cannot authenticate even an exact copy");
+  }
+  writeHistory({ ...row, pastedContents: { [sample.slot]: { ...slot, content: sample.text } } });
+  assert.equal(accept()?.acceptanceId, sample.uuid, "an exact inline witness retains its existing authority");
+  writeHistory({ ...row, pastedContents: { [sample.slot]: { ...slot, content: "different inline bytes" } } });
+  assert.equal(accept(), undefined, "a correct cache cannot override conflicting inline bytes");
+  writeHistory(row, row);
+  assert.equal(accept(), undefined, "duplicate history candidates are ambiguous");
+  writeHistory(row);
+  fs.renameSync(file, file + ".original");
+  fs.symlinkSync(file + ".original", file);
+  assert.equal(accept(), undefined, "cache file symlink");
+  fs.unlinkSync(file);
+  fs.renameSync(file + ".original", file);
+  fs.chmodSync(file, 0o644);
+  assert.equal(accept(), undefined, "non-private cache file");
+  fs.chmodSync(file, 0o600);
+  fs.chmodSync(cache, 0o777);
+  assert.equal(accept(), undefined, "writable cache directory");
+  fs.chmodSync(cache, 0o755);
+  fs.renameSync(cache, cache + ".original");
+  fs.symlinkSync(cache + ".original", cache);
+  assert.equal(accept(), undefined, "cache directory symlink");
+});
+
 test("Claude managed paste verification rejects lookalikes, extra bytes and ambiguous candidates", t => {
   const f = createFixture(t);
   const anchor = f.capture();
@@ -3920,4 +3993,82 @@ test("a partial source append after foreground exit defers the death decision un
   const result = observe();
   assert.equal(result?.status, "completed");
   if (result?.status === "completed") assert.equal(result.completion.metadata?.prompt_uuid, f.acceptanceEvidence.acceptanceId);
+});
+
+test("Claude agent phases require every child's own native terminal within the accepted input", {
+  skip: process.platform === "win32"
+}, async t => {
+  const { claudeAgentPhases } = await import("./support/claude-agent-phases.js");
+  for (const mode of ["missing", "human", "tool mismatch", "task mismatch", "still pending", "duplicate", "conflict", "next input", "wrong generation", "foreign directory", "malformed duplicate UUID", "conflicting header", "all complete", "parallel complete", "wrong parallel owner", "omitted count", "omitted count with missing notice"]) {
+    await t.test(mode, t => {
+      const parallel = mode.includes("parallel");
+      const omitPendingCount = mode.startsWith("omitted count");
+      const two = parallel || omitPendingCount || mode === "still pending" || mode === "all complete";
+      const f = claudeAgentPhases(t, two ? 2 : 1, {
+        interleaved: parallel, wrongResultOwner: mode === "wrong parallel owner", omitPendingCount
+      });
+      if (mode !== "missing") {
+        const notice = f.notification();
+        if (mode === "foreign directory") notice.cwd = "/unrelated-workspace";
+        if (mode === "conflicting header") notice.message.content = notice.message.content.replace("<summary>", "<status>failed</status>\n<summary>");
+        if (mode === "tool mismatch") notice.message.content = notice.message.content.replace("tool-1", "tool-9");
+        if (mode === "task mismatch") notice.message.content = notice.message.content.replace("agent-1", "agent-9");
+        if (mode === "wrong generation") f.submission.turn_id = "previous-turn";
+        if (mode === "human" || mode === "next input") {
+          f.append({ ...notice, origin: { kind: "human" }, promptSource: "user", turnOrigin: "human",
+            message: { role: "user", content: mode === "human" ? notice.message.content : "A later task" } });
+          if (mode === "next input") f.append(f.notification());
+        } else f.append(notice);
+        if (mode === "malformed duplicate UUID") f.append({ ...notice, uuid: "unparseable-record" });
+        if (mode === "duplicate" || mode === "conflict") f.append(f.notification(1, mode === "conflict" ? "failed" : "completed"));
+        if (parallel || mode === "all complete" || mode === "omitted count") f.append(f.notification(2));
+      }
+      f.finish();
+      const complete = ["all complete", "parallel complete", "omitted count"].includes(mode);
+      assert.equal(f.observe()?.text, complete ? "Final research result" : undefined);
+    });
+  }
+});
+
+test("a notification on a later input leaves an ordinary foreground completion independently readable", {
+  skip: process.platform === "win32"
+}, async t => {
+  const { claudeAgentPhases } = await import("./support/claude-agent-phases.js");
+  const f = claudeAgentPhases(t, 0);
+  const original = f.observe();
+  assert.ok(original);
+  const next = f.notification();
+  f.append({ ...next, origin: { kind: "human" }, promptSource: "user", turnOrigin: "human",
+    message: { role: "user", content: "Run another task" } });
+  f.append(f.notification());
+  f.finish();
+  // The ordinary single-phase reader previously worked without a verifiable saved receipt.
+  Object.assign(f.submission.acceptance_evidence!, { anchorFingerprint: "invalid" });
+  assert.deepEqual(f.observe(), original);
+});
+
+test("durable Claude readers recover a completed async phase only against its verified acceptance", {
+  skip: process.platform === "win32"
+}, async t => {
+  const { claudeAgentPhases } = await import("./support/claude-agent-phases.js");
+  const f = claudeAgentPhases(t);
+  const fallback = (acceptanceEvidence?: unknown) =>
+    observeClaudeUserExplicitFallbackTranscript(f.request, { claudeHome: f.opts.claudeHome, acceptanceEvidence });
+  const first = fallback();
+  assert.equal(first.status, "pending");
+  assert.ok(first.status === "pending" && first.acceptance);
+  const saved = first.acceptance;
+  assert.equal(fallback(saved).status, "pending", "the intermediate duration leaves the child active");
+  f.append(f.notification());
+  assert.equal(fallback(saved).status, "pending", "the child notification alone cannot finish the main agent");
+  f.finish();
+  const recovered = fallback(saved);
+  assert.equal(recovered.status === "completed" && recovered.completion.text, "Final research result");
+  const dead = (acceptanceEvidence: unknown) =>
+    observeClaudeDeadProcessTranscriptCompletion(f.request, { ...f.opts, acceptanceEvidence });
+  const terminated = dead(saved);
+  assert.equal(terminated.status === "present" && terminated.completion.text, "Final research result");
+  const stale = { ...saved, nativeThreadId: "another-session" };
+  assert.equal(fallback(stale).status, "unavailable");
+  assert.equal(dead(stale).status, "unverifiable");
 });

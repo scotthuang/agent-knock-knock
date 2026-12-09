@@ -595,7 +595,15 @@
       "owner": "value-guards"
     },
     {
+      "path": "src/claude-accepted-turn.ts",
+      "owner": "agent-session-core"
+    },
+    {
       "path": "src/claude-agent-discovery-cache.ts",
+      "owner": "agent-session-core"
+    },
+    {
+      "path": "src/claude-agent-phases.ts",
       "owner": "agent-session-core"
     },
     {
