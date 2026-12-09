@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Managed Send can confirm a multiline Claude Code 2.1.331 input when Claude stores the pasted text in its local cache. AKK verifies the full cached text against the request so the original turn can deliver its final reply.
+
 ## 0.16.29 / Pi 0.1.0-poc.37 / DeepSeek Harness 0.1.0-rc.43 — 2026-12-09
 
 - Codex CLI 0.175.0 can use the shared backend and the updated terminal layout. AKK checks the input between the new composer borders, reads the exact session from the tabbed `/status` report, and recognizes the updated folder-trust prompt as requiring local user input. [Verified operations and limitations](docs/codex-0.175.0-compatibility.md)

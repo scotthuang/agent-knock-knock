@@ -2255,6 +2255,8 @@ test("Claude cached paste acceptance requires a unique history witness and exact
   assert.equal(accept(), undefined, "a cache key alone is not evidence");
   fs.writeFileSync(file, sample.text.replace("  two", "\t two"), { mode: 0o600 });
   assert.equal(accept(), undefined, "a whitespace change invalidates the cache witness");
+  fs.writeFileSync(file, sample.text + "\n");
+  assert.equal(accept(), undefined, "the expected bytes as a prefix cannot authenticate a longer cache file");
   fs.writeFileSync(file, sample.text);
   assert.equal(accept()?.acceptanceId, sample.uuid);
   const original = fs.statSync(file);
