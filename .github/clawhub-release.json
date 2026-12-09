@@ -1,10 +1,10 @@
 {
   "name": "@scotthuang/agent-knock-knock",
-  "version": "0.16.28",
+  "version": "0.16.29",
   "repository": "scotthuang/agent-knock-knock",
-  "commit": "0db480a321cdd2b1179ee51cab4596596d814745",
-  "asset": "scotthuang-agent-knock-knock-0.16.28.tgz",
-  "sha256": "d6a866864a3cc16418187526cbc5198e9bbaddb9af78bc626d41183601fffe75",
-  "bytes": 4116603,
-  "changelog": "Verified managed multiline input and background completion on Claude Code 2.1.331. The monitor can use the configured reader when the accepted task has no private job timeline."
+  "commit": "312b4c97a1e491770860d82db8d0b5139d4eb983",
+  "asset": "scotthuang-agent-knock-knock-0.16.29.tgz",
+  "sha256": "5e3c3bc79f81867be844ad111ce77142c8a3e6685bbca4dcba676a6c13fcefdc",
+  "bytes": 4122059,
+  "changelog": "Adds compatibility for Codex CLI 0.175.0. See the release evidence for the tested native and terminal operations."
 }
