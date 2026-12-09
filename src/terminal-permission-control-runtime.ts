@@ -81,7 +81,7 @@ export class TerminalPermissionControlRuntime {
           submitted = true;
           for (let attempt = 0; attempt < 40; attempt += 1) {
             const frame = await this.ports.captureStatus(control, runtime, submission);
-            const observed = adapter.observeNativeInspection?.({
+            const observed = submission.tabbedStatus ?? adapter.observeNativeInspection?.({
               operation: { kind: "status" }, expectedAgentVersion: version,
               screen: stripTerminalEscapeSequences(frame.screen),
               previousScreenFingerprint: submission.preEnterScreenDigest

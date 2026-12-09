@@ -73,6 +73,7 @@ for (const version of ["0.164.0", "0.165.0", "0.166.0", "0.167.0", "0.169.0"]) t
       .replace("enter continue · esc back", "enter continue ·\n  esc back"),
     FOLDER_ACCESS.replace("  enter continue", "  Failed to set trust for /workspace/project: config/batchWrite failed\n\n  enter continue"),
     FOLDER_ACCESS.replace("  enter continue · esc back", ""),
+    FOLDER_ACCESS.replace("enter continue · esc back", "enter continue · esc back · ⌃c quit"),
     FOLDER_ACCESS + "\n  GPT-6.1-Sol xhigh fast · /workspace/project"
   ]) {
     const inspection = inspectCodexScreen({ screen, runtime: { agentVersion: version } });
@@ -94,6 +95,7 @@ test("folder trust disclosure is not inferred from quoted or superseded history"
     FOLDER_ACCESS + "\n• Working (2s • esc to interrupt)",
     FOLDER_ACCESS.replace("Folder access", "The message says Folder access"),
     FOLDER_ACCESS.replace("› 1.", "  1."),
+    FOLDER_ACCESS.replace("enter continue · esc back", "enter continue · esc back · ⌃c approve"),
     "Trust this folder?\n› 1. Trust and continue\n  2. Back to Agent Command Center",
     FOLDER_ACCESS.replace("Your trust decision will be saved.", "Here is an unrelated question.")
   ]) assert.equal(codexFolderTrustPromptVisible(screen), false, screen);

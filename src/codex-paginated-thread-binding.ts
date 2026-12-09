@@ -59,7 +59,7 @@ export async function captureCodexPaginatedThreadBinding(input: {
   try {
     for (let attempt = 0; attempt < 40; attempt += 1) {
       const frame = await input.bridge.captureCodexStatusFrame(input.terminalControl, runtime, submission);
-      const observed = adapter.observeNativeInspection?.({
+      const observed = submission.tabbedStatus ?? adapter.observeNativeInspection?.({
         operation: { kind: "status" }, expectedAgentVersion: input.agentVersion,
         screen: stripTerminalEscapeSequences(frame.screen),
         previousScreenFingerprint: submission.preEnterScreenDigest

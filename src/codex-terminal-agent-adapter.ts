@@ -262,7 +262,7 @@ export function planCodexNativeInspection(
     },
     expectedResult: {
       kind: "native_status",
-      presentation: "inline"
+      presentation: capabilities.agentVersion === "0.175.0" ? "tabbed_report" : "inline"
     }
   };
 }
@@ -963,14 +963,14 @@ function fingerprintCodexNativeInspection(value: string): string {
   return `sha256:${createHash("sha256").update(value).digest("hex")}`;
 }
 
-function redactCodexNativeStatusText(value: string): string {
+export function redactCodexNativeStatusText(value: string): string {
   return redactString(value).replace(
     /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/giu,
     "[REDACTED EMAIL]"
   );
 }
 
-function codexNativeStatusExcerpt(
+export function codexNativeStatusExcerpt(
   agentVersion: string,
   fields: readonly TerminalNativeInspectionField[]
 ): string {

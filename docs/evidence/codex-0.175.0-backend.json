@@ -1,0 +1,123 @@
+{
+  "schema": "akk-codex-compatibility-evidence/v1",
+  "recorded_on": "2026-12-09",
+  "platform": "macOS arm64",
+  "setup": "Official installed Codex TUI and shared app-server binary with a private Unix socket, tmux server, Home, workspace, and AKK store. A deterministic Responses API fixture on 127.0.0.1 supplied assistant text and tool requests. No account or external model was used.",
+  "protocol": {
+    "command": "codex app-server generate-ts --experimental --out <isolated-directory>",
+    "comparison": {
+      "from": "0.173.0",
+      "to": "0.175.0",
+      "old_files": 972,
+      "new_files": 983,
+      "common_files_changed": 24,
+      "added": 11,
+      "removed": 0
+    },
+    "byte_identical_bindings": [
+      "CommandExecutionRequestApprovalParams",
+      "CommandExecutionRequestApprovalResponse",
+      "FileChangeRequestApprovalParams",
+      "FileChangeRequestApprovalResponse",
+      "ToolRequestUserInputParams",
+      "ToolRequestUserInputResponse",
+      "ThreadLoadedListParams",
+      "ThreadLoadedListResponse",
+      "ThreadTurnsListParams",
+      "ThreadTurnsListResponse",
+      "TurnStartResponse",
+      "AgentMessageDisplay"
+    ],
+    "changes": [
+      "Thread/turn configured environments: a sole selection is the default. AKK Send omits environments.",
+      "ApprovalsReviewer default may be auto_review for eligible OpenAI sessions. Explicit permission changes request the user reviewer and verify its readback. The isolated approval test used the explicit user reviewer.",
+      "AgentMessageModeration can add optional private prompt scores without changing the display directive. The recovered Desktop answer projection recognizes the additive field, without returning its values. Existing hide/block/check/unknown handling remains intact."
+    ]
+  },
+  "native_runtime": {
+    "version_pair": [
+      "0.175.0",
+      "0.175.0"
+    ],
+    "native_list_exact_loaded_thread": true,
+    "initial_history_materialized": false,
+    "first_send": {
+      "acceptance": "proven",
+      "submission": "verified",
+      "task": "completed",
+      "fixed_reply_matched": true,
+      "same_request_watch_and_turn_reused": true,
+      "native_turns_after_repeat": 1,
+      "local_settled_receipts": 1
+    },
+    "command_approval": {
+      "decision": "approve once",
+      "pending_before_write": true,
+      "fixture_writes_after_repeat": 1,
+      "native_response_attempts": 1
+    },
+    "question": {
+      "native_plan_turn_setup": true,
+      "akk_watch_reported_typed_question": true,
+      "single_choice_answer": "Alpha",
+      "final_contains_selection": true,
+      "native_response_attempts_after_repeat": 1
+    },
+    "permissions": {
+      "scope": "test thread",
+      "verified": [
+        "default",
+        "read-only"
+      ],
+      "restored": "read-only"
+    },
+    "after_three_native_turns": {
+      "originalTaskWatches": 3,
+      "distinctNativeTurns": 3,
+      "exactTerminalOutcomes": 3,
+      "distinctLocalSettledReceipts": 3,
+      "noExternalDelivery": true
+    },
+    "older_pair": {
+      "version_pair": [
+        "0.173.0",
+        "0.173.0"
+      ],
+      "checks": [
+        "native List/Status",
+        "first Send",
+        "exact final text",
+        "same request retained same turn and watch",
+        "one local settled receipt"
+      ]
+    }
+  },
+  "display_regression": {
+    "evidence": "Isolated replay of native v2 schemas against the production answer projector; native loopback-model turns had no moderation object. Upstream serialization tests cover null and populated score fields.",
+    "original_core": "0.16.28 reports unsupported for envelopes with promptWellbeingResults even when null.",
+    "candidate": "Native display remains authoritative and no score values, labels or input IDs appear in the destination."
+  },
+  "limits": [
+    "Runtime approvals and blocking questions came from the real Codex app-server and TUI with a deterministic loopback provider. No hosted model, OpenClaw Gateway, or external messaging channel was exercised.",
+    "The local callback receiver acknowledged reconciliations inside the harness. A detached worker and end-user delivery were not exercised.",
+    "Live async questions, file approval, dynamic reviewer policy, and mixed-version writes were not exercised.",
+    "No real Desktop UI was exercised by this backend check."
+  ],
+  "receipt_sha256": {
+    "primary/summary.json": "3bcbbef0dcbeacdd1ad619f580a85fcddeabf0cff68d8c142368d1ecedacbb21",
+    "primary/approval-result.json": "28f578d37e353dd3d571b55b83f67e820fda13e1921dfabbefdb248ffa73306e",
+    "primary/question-result.json": "b1e6e5deaa822a1462ab92b3aaf2f83fafa25d21273de11196430b78b03c5b1f",
+    "primary/permissions-result.json": "6a9888dc3bfa3de466d1c745878a1aaebce23b05dcd38c2c0ab9f76b8e862df0",
+    "primary/retained.json": "a733ae8b55879b6e38b8f2572a9d226d34fd6c5ac2ccb5bb730a0e2164726395",
+    "primary/list-status.json": "eb72ca5753ed2aeeab78faa252fb7628ba37df8ef214ecbdc69dd268932ddf2b",
+    "legacy-173/primary/summary.json": "13a2da86e060b5ee410e53e7371baf5a9237426662eeb067d595e21d0c9c9ef9",
+    "schema-diff.json": "2be523e1a6a506f2a689206c0412521c3899cee82003728635bca57408404813",
+    "display-before.jsonl": "4f4fb17f86cec7ce227af405ec8a2bc420cba6db76020ea37af1f617f94826e3",
+    "display-after.jsonl": "7265185b249403a4e5a5bd8c4a2af5c7221729f15b0688c260161044bf38d0b3"
+  },
+  "upstream": [
+    "https://github.com/openai/codex/compare/rust-v0.173.0...rust-v0.175.0",
+    "https://github.com/openai/codex/pull/63886",
+    "https://github.com/openai/codex/releases/tag/rust-v0.175.0"
+  ]
+}

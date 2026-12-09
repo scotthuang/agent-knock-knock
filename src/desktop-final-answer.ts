@@ -37,7 +37,9 @@ function blockDisplay(display: Record<string, unknown>): DesktopFinalDisplay {
 /** Interpret the recovered-answer contract only. Ordinary commentary and interaction prompts have separate rules. */
 export function desktopAnswerDisplay(moderation: unknown): DesktopFinalDisplay | undefined {
   if (moderation == null) return undefined;
-  if (!record(moderation) || typeof moderation.moderated !== "boolean" || !only(moderation, ["moderated", "display"])) {
+  // Codex attaches private scores for the input alongside the answer display directive.
+  if (!record(moderation) || typeof moderation.moderated !== "boolean" ||
+      !only(moderation, ["moderated", "display", "promptWellbeingResults"])) {
     return { mode: "unsupported" };
   }
   const display = moderation.display;

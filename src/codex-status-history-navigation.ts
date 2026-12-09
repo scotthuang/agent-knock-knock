@@ -1,9 +1,14 @@
 import type { TerminalCodexStatusProbeResult } from "./terminal-native-inspection-contract.js";
+import { realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
 import { createHash } from "node:crypto";
 import { codexNativeInspectionCompatibilityProfile, isCodexPaginatedReadCandidate } from "./codex-lifecycle-compatibility.js";
-import { captureCodexFullscreenComposerFrame } from "./codex-fullscreen-composer-proof.js";
+import { captureCodexFullscreenComposerFrame, codexStyledCharacters } from "./codex-fullscreen-composer-proof.js";
+import type { TerminalNativeInspectionObservation } from "./terminal-agent-adapter.js";
+import { isExactNativeThreadId } from "./managed-session.js";
 import type { TerminalViewport } from "./terminal-control-provider.js";
-import { CODEX_STATUS_INFORMATION_ROWS, closedCodex159StatusSuffix, observeCodexNativeInspection } from "./codex-terminal-agent-adapter.js";
+import { CODEX_STATUS_INFORMATION_ROWS, closedCodex159StatusSuffix, codexNativeStatusExcerpt, observeCodexNativeInspection, redactCodexNativeStatusText } from "./codex-terminal-agent-adapter.js";
 import {
   exactCodexReadyStyledComposerCapture,
   stripTerminalEscapeSequences
@@ -254,4 +259,87 @@ export async function captureCodexStatusHistory(input: {
     if (restoreNeeded) await restoreLatest(ports, version, tail);
   }
   return candidate;
+}
+
+/** The title, styled selection, navigation keys and UUID must belong to the visible report. */
+function tabbedReportFields(screen: string, version: string, tab: string): Map<string, string> | undefined {
+  const rows = trimEmptyEnd(lines(screen));
+  const plain = plainRows(rows);
+  const footer = plain.at(-1)?.trim();
+  if (!footer || !/^(?:←\/→ tabs\b|←→ )/u.test(footer) || !/\besc(?: close)?$/u.test(footer)) return;
+  const start = plain.map((line) => line.trim().replace(/ +/gu, " ")).lastIndexOf(`>_ Session status v${version}`);
+  if (start < 0) return;
+  const bar = plain.findIndex((line, index) => index > start && line.trim() !== "");
+  if (bar < 0 || plain[bar]!.trim().replace(/ +/gu, " ") !== "Overview Configuration Session") return;
+  const cells = codexStyledCharacters(rows[bar]!, true);
+  if (!cells) return;
+  for (const label of ["Overview", "Configuration", "Session"]) {
+    const offset = plain[bar]!.indexOf(label);
+    if (!cells.slice(offset, offset + label.length).every(({ style }) =>
+      label === tab ? style.bold && !style.dim : style.dim && !style.bold)) return;
+  }
+  const fields = new Map<string, string>();
+  for (const line of plain.slice(bar + 1, -1)) {
+    const match = /^ {2}(Model|Server|Directory|Permissions|Session): +(.{1,512})$/u.exec(line);
+    if (!match) continue;
+    const [, name, value] = match;
+    if (fields.has(name!) || /[\x00-\x1f\x7f-\x9f]/u.test(value!)) return;
+    fields.set(name!, value!.trim());
+  }
+  if (tab === "Configuration" && (!fields.has("Directory") || !fields.has("Permissions"))) return;
+  if (tab === "Session" && !isExactNativeThreadId(fields.get("Session"))) return;
+  return fields;
+}
+
+export async function readCodexTabbedStatus(ports: {
+  version: string;
+  composerDigest: string;
+  expectedCwd?: string;
+  capture(): Promise<string>;
+  sendKey(key: "Right" | "Escape"): Promise<void>;
+  sleep(milliseconds: number): Promise<void>;
+}): Promise<TerminalNativeInspectionObservation> {
+  const readTab = async (name: string) => {
+    let prior: Map<string, string> | undefined;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const fields = tabbedReportFields(await ports.capture(), ports.version, name);
+      if (fields && prior && JSON.stringify([...fields]) === JSON.stringify([...prior])) return fields;
+      prior = fields;
+      await ports.sleep(50);
+    }
+    throw new Error(`Codex /status did not prove the active ${name} tab; no further keys sent`);
+  };
+  await readTab("Overview");
+  await ports.sendKey("Right");
+  const config = await readTab("Configuration");
+  await ports.sendKey("Right");
+  const session = await readTab("Session");
+  const nativeThreadId = session.get("Session")!.toLowerCase();
+  const fields = [...config].filter(([name]) => name !== "Session").map(([name, value]) => ({
+    name, value: redactCodexNativeStatusText(value)
+  }));
+  fields.push({ name: "Session", value: nativeThreadId });
+  const excerpt = codexNativeStatusExcerpt(ports.version, fields);
+  const evidenceFingerprint = `sha256:${createHash("sha256").update(excerpt).digest("hex")}`;
+  await ports.sendKey("Escape");
+  let restored = 0;
+  for (let attempt = 0; attempt < 20 && restored < 2; attempt++) {
+    const screen = await ports.capture();
+    restored = exactCodexReadyStyledComposerCapture(screen, ports.version)?.digest === ports.composerDigest ? restored + 1 : 0;
+    if (restored < 2) await ports.sleep(50);
+  }
+  if (restored < 2) throw new Error("Codex /status Escape did not restore the original empty composer; no further keys sent");
+  if (ports.expectedCwd) {
+    const raw = config.get("Directory")!;
+    const cwd = raw === "~" || raw.startsWith("~/") ? join(homedir(), raw.slice(2)) : raw;
+    if (!isAbsolute(cwd) || !isAbsolute(ports.expectedCwd) ||
+        cwd !== ports.expectedCwd && realpathSync(cwd) !== realpathSync(ports.expectedCwd)) {
+      throw new Error("Codex /status Directory differs from the expected terminal working directory");
+    }
+  }
+  return {
+    status: "observed", nativeThreadId, observedAgentVersion: ports.version,
+    evidence: "codex_tabbed_status", evidenceFingerprint, screenFingerprint: evidenceFingerprint,
+    result: { kind: "native_status", nativeThreadId, agentVersion: ports.version, fields, excerpt }
+  };
 }

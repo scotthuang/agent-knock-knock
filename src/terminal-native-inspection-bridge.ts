@@ -68,6 +68,7 @@ import {
   NativeInspectionDiagnosticError,
   NativeInspectionDismissalError
 } from "./terminal-native-inspection-contract.js";
+import { readCodexTabbedStatus } from "./codex-status-history-navigation.js";
 import {
   isCodexPaginatedReadCandidate
 } from "./codex-lifecycle-compatibility.js";
@@ -309,6 +310,7 @@ export class TerminalNativeInspectionBridge<TStatus> {
     }
 
     let preTextScreenDigest: string | undefined;
+    let preTextComposerDigest: string | undefined;
     if (safety.requireCodexReadyComposer) {
       try {
         const ready = await this.captureCodexReadyComposer(
@@ -320,6 +322,7 @@ export class TerminalNativeInspectionBridge<TStatus> {
         );
         verifiedForText = ready.terminalControl;
         preTextScreenDigest = ready.screenDigest;
+        preTextComposerDigest = ready.composerDigest;
       } catch (error) {
         throw nativeInspectionSubmissionError(
           "not_started",
@@ -408,6 +411,7 @@ export class TerminalNativeInspectionBridge<TStatus> {
       );
     }
 
+    let tabbedStatus: TerminalNativeInspectionResult["tabbedStatus"];
     try {
       // Exactly one Enter attempt. Any error is submission-uncertain and must
       // never trigger a fallback executable or a blind second Enter.
@@ -415,6 +419,19 @@ export class TerminalNativeInspectionBridge<TStatus> {
         this.terminalProvider.endpoint(settled.terminalControl),
         ["C-m"]
       );
+      if (plan.expectedResult.presentation === "tabbed_report") {
+        const endpoint = async () => this.terminalProvider.endpoint(await this.verifyTerminalIdentity(
+          "codex", settled.terminalControl, options.runtime
+        ));
+        tabbedStatus = await readCodexTabbedStatus({
+          version: codexFullscreenStatusVersion(plan)!,
+          expectedCwd: settled.terminalControl.currentPath,
+          composerDigest: preTextComposerDigest!,
+          capture: async () => this.terminalProvider.capture(await endpoint(), { scrollbackLines: 0, preserveEscapes: true }),
+          sendKey: async (key) => this.terminalProvider.sendKeys(await endpoint(), [key]),
+          sleep: (milliseconds) => this.sleep(milliseconds)
+        });
+      }
     } catch (error) {
       throw nativeInspectionSubmissionError(
         "enter_uncertain",
@@ -433,6 +450,7 @@ export class TerminalNativeInspectionBridge<TStatus> {
       preEnterEvidenceInventory: settled.evidenceInventory,
       materialization: settled.materialization,
       enterCount: 1,
+      ...(tabbedStatus ? { tabbedStatus } : {}),
       ...(preTextScreenDigest ? { preTextScreenDigest } : {})
     };
   }
@@ -600,6 +618,7 @@ export class TerminalNativeInspectionBridge<TStatus> {
   ): Promise<{
     terminalControl: TerminalControlRef;
     screenDigest: string;
+    composerDigest: string;
   }> {
     if (adapter.agent !== "codex") {
       throw new NativeInspectionDiagnosticError(
@@ -627,10 +646,7 @@ export class TerminalNativeInspectionBridge<TStatus> {
         "Codex empty composer changed across its stable pre-text captures"
       );
     }
-    return {
-      terminalControl: second.terminalControl,
-      screenDigest: second.screenDigest
-    };
+    return second;
   }
 
   private async captureCodexReadyComposerFrame(

@@ -789,7 +789,7 @@ export class TerminalAgentBridge {
         scrollbackLines: 240, preserveEscapes: true
       });
     };
-    const screen = await captureCodexStatusHistory({
+    const screen = submission?.tabbedStatus ? await capture() : await captureCodexStatusHistory({
       screen: await capture(), version: runtime.agentVersion, submission,
       ports: {
         capture,
