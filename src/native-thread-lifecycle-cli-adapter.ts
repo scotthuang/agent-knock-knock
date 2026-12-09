@@ -961,10 +961,10 @@ class NativeThreadLifecycleCliApplication {
       plan.operation.kind !== "status" ||
       plan.command !== "/status" ||
       plan.effect !== "read_only" ||
-      plan.expectedResult.presentation !== "inline"
+      plan.expectedResult.presentation === "modal"
     ) {
       throw new Error(
-        "the Codex adapter did not produce the closed inline /status plan"
+        "the Codex adapter did not produce a closed Codex /status plan"
       );
     }
 
@@ -1468,6 +1468,11 @@ class NativeThreadLifecycleCliApplication {
       context.plan.expectedResult.presentation === "modal"
         ? { ...context.runtime, exactClaudeAgentState: "status_dialog" }
         : context.runtime;
+    const tabbed = submission.tabbedStatus;
+    if (context.plan.expectedResult.presentation === "tabbed_report" && (
+      !tabbed || tabbed.observedAgentVersion !== request.expectedAgentVersion ||
+      expectedNativeThreadId !== undefined && tabbed.nativeThreadId !== expectedNativeThreadId.toLowerCase()
+    )) throw new Error("Codex tabbed status did not confirm the expected foreground identity; do not retry automatically");
     let fingerprint: string | undefined;
     let stable: TerminalNativeInspectionObservation | undefined;
     let stableScreenDigest: string | undefined;
@@ -1482,6 +1487,7 @@ class NativeThreadLifecycleCliApplication {
             : 240
         }
       );
+      if (tabbed) observed.observation = tabbed;
       if (freshInspectionObservation(
         context.plan, submission.preEnterScreenDigest, observed
       )) {
@@ -1625,6 +1631,8 @@ class NativeThreadLifecycleCliApplication {
         keys: dismissal.keys,
         dismiss_count: dismissal.dismissCount,
         restored_idle: true
+      } } : submission.tabbedStatus ? { terminal_dismissal: {
+        keys: ["Escape"], dismiss_count: 1, restored_idle: true
       } } : {}),
       store_mutation: false,
       session_created: false,
@@ -1679,7 +1687,7 @@ function freshInspectionObservation(
   observed: Awaited<ReturnType<TerminalAgentBridge["observeNativeInspection"]>>
 ): boolean {
   return observed.status.reachable === true &&
-    (plan.expectedResult.presentation === "inline"
+    (plan.expectedResult.presentation !== "modal"
       ? observed.status.activity_state === "idle"
       : !["working", "awaiting_approval"].includes(
           observed.status.activity_state

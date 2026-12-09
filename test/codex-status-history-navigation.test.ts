@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
-import { captureCodexStatusHistory } from "../src/codex-status-history-navigation.js";
+import { captureCodexStatusHistory, readCodexTabbedStatus } from "../src/codex-status-history-navigation.js";
 import { observeCodexNativeInspection } from "../src/codex-terminal-agent-adapter.js";
-import { stripTerminalEscapeSequences, type TerminalCodexStatusProbeResult } from "../src/terminal-native-inspection-bridge.js";
+import { exactCodexReadyStyledComposerCapture, stripTerminalEscapeSequences, type TerminalCodexStatusProbeResult } from "../src/terminal-native-inspection-bridge.js";
 
 // Sanitized literal geometry from native 0.159.2, owned 91x24 viewport.
 // PageUp reveals the real header and exactly one overlapping continuation row.
@@ -429,4 +429,51 @@ test("completion in the first PageUp frame still restores known native history a
   const h = run({ screen: active, frames: [active, completed, completed, LATEST] });
   await assert.rejects(h.result, /lost its exact Composer or native footer/u);
   assert.deepEqual(h.keys, ["PageUp", "C-End"]);
+});
+
+const RESTORED = COMPOSER.join("\n");
+const COMPOSER_DIGEST = exactCodexReadyStyledComposerCapture(RESTORED, "0.175.0")!.digest;
+const TABS = ["Overview", "Configuration", "Session"];
+function statusTab(active: number, footer = "←/→ tabs · ↑/↓/j/k select · c copy all · esc close"): string {
+  const tabBar = TABS.map((label, i) => `\x1b[${i === active ? "1;4" : "2"}m ${label} \x1b[0m`).join(" ");
+  const rows = [`  >_ Session status                                                          v0.175.0`, "", tabBar, ""];
+  if (active === 1) rows.push("  Directory:     /repo", "  Permissions:   Read Only (Ask for approval)", "  Server:        Local background server");
+  if (active === 2) rows.push("  Account:   personal@example.invalid", `  Session:       ${THREAD}`);
+  return [...rows, "", `  ${footer}`, ""].join("\n");
+}
+
+test("tabbed status binds its Session and Configuration without copying the private report", async () => {
+  const keys: string[] = [];
+  const result = await readCodexTabbedStatus({
+    version: "0.175.0", composerDigest: COMPOSER_DIGEST, expectedCwd: "/repo",
+    capture: async () => keys.length === 3 ? RESTORED : statusTab(keys.length),
+    sendKey: async key => { keys.push(key); }, sleep: async () => {}
+  });
+  assert.equal(result.nativeThreadId, THREAD);
+  assert.deepEqual(result.result?.fields.map(field => field.name), ["Directory", "Permissions", "Server", "Session"]);
+  assert.ok(!JSON.stringify(result).includes("personal@example.invalid"));
+  assert.deepEqual(keys, ["Right", "Right", "Escape"]);
+});
+
+test("tabbed status stops on changed bindings, lost focus, ambiguous session or unstable session identity", async () => {
+  for (const [scenario, allowedKeys] of [
+    ["remapped keys", 0], ["lost focus", 1], ["duplicate session", 2], ["changing session", 2], ["Escape not effective", 3], ["draft after Escape", 3]
+  ] as const) {
+    const keys: string[] = [];
+    let reads = 0;
+    await assert.rejects(readCodexTabbedStatus({
+      version: "0.175.0", composerDigest: COMPOSER_DIGEST,
+      capture: async () => {
+        if (keys.length === 3) return scenario === "Escape not effective" ? statusTab(2) : RESTORED.replace("Ask Codex to do anything", "other draft");
+        const frame = statusTab(keys.length);
+        if (scenario === "remapped keys") return statusTab(0, "h/l tabs · ↑/↓ select · c copy all · esc close");
+        if (scenario === "lost focus" && keys.length === 1) return stripTerminalEscapeSequences(frame);
+        if (keys.length === 2 && scenario === "duplicate session") return frame.replace(`Session:       ${THREAD}`, `Session:       ${THREAD}\n  Session:       ${THREAD}`);
+        if (keys.length === 2 && scenario === "changing session" && reads++ % 2 === 0) return frame.replace(THREAD, THREAD.replace("019e", "019f"));
+        return frame;
+      },
+      sendKey: async key => { keys.push(key); }, sleep: async () => {}
+    }), /no further keys sent/);
+    assert.deepEqual(keys, ["Right", "Right", "Escape"].slice(0, allowedKeys), scenario);
+  }
 });

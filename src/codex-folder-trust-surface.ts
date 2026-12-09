@@ -75,7 +75,7 @@ function currentFolderAccessFooter(trailing: readonly string[], cancel: string):
   // footer alone does not prove that the folder decision released input.
   if (trailing.some((line) => /^(?:[›»❯](?:\s|$)|•\s|─\s*Worked for\b)/u.test(line))) return false;
   if (trailing.length === 0) return true; // viewport clipped after the choices
-  const footer = new RegExp(`^enter continue(?: and create sandbox)? · esc ${cancel}$`, "iu");
+  const footer = new RegExp(`^enter continue(?: and create sandbox)? · esc ${cancel}(?: · ⌃c quit)?$`, "iu");
   for (let index = 0; index < trailing.length; index += 1) {
     for (let count = 1; count <= 3 && index + count <= trailing.length; count += 1) {
       if (footer.test(trailing.slice(index, index + count).join(" "))) return true;

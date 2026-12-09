@@ -500,7 +500,7 @@ export interface TerminalNativeInspectionPlan {
   expectedResult: {
     kind: "native_status";
     /** Inline cards remain at the prompt; modal panels must be dismissed. */
-    presentation: "inline" | "modal";
+    presentation: "inline" | "modal" | "tabbed_report";
     /** Closed adapter-owned dismissal sequence for a verified modal result. */
     dismissal?: {
       keys: readonly string[];

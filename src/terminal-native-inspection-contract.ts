@@ -78,6 +78,8 @@ export interface TerminalNativeInspectionResult {
     readonly TerminalNativeInspectionEvidenceInventoryEntry[];
   materialization: TerminalNativeInspectionMaterializationEvidence;
   enterCount: 1;
+  /** From the styled report opened by this one Enter, before its single Escape. */
+  tabbedStatus?: TerminalNativeInspectionObservation;
 }
 
 export interface TerminalCodexStatusProbeResult

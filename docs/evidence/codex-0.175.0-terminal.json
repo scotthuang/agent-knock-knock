@@ -1,0 +1,123 @@
+{
+  "codex": "0.175.0",
+  "platform": "macOS arm64",
+  "model_provider": "isolated deterministic loopback fixture",
+  "same_screen_replay": [
+    {
+      "build": "published 0.16.28",
+      "width": 200,
+      "authoredDraft": false,
+      "state": null
+    },
+    {
+      "build": "published 0.16.28",
+      "width": 80,
+      "authoredDraft": false,
+      "state": null
+    },
+    {
+      "build": "published 0.16.28",
+      "width": 80,
+      "authoredDraft": true,
+      "state": null
+    },
+    {
+      "build": "candidate",
+      "width": 200,
+      "authoredDraft": false,
+      "state": "exact_empty"
+    },
+    {
+      "build": "candidate",
+      "width": 80,
+      "authoredDraft": false,
+      "state": "exact_empty"
+    },
+    {
+      "build": "candidate",
+      "width": 80,
+      "authoredDraft": true,
+      "state": "exact_draft"
+    }
+  ],
+  "physical_send": [
+    {
+      "host": "tmux",
+      "host_version": "3.8",
+      "native_inspection_matched_backend_thread": true,
+      "routed_transport": "terminal",
+      "backend_discovery": "unavailable in fallback harness",
+      "terminal_receipt": "enter_dispatched",
+      "task_text_writes": 1,
+      "new_native_turns": 1,
+      "native_turn_status": "completed",
+      "returned_expected_marker": true,
+      "attached_callback_watch": false
+    },
+    {
+      "host": "herdr",
+      "host_version": "0.9.5",
+      "native_inspection_matched_backend_thread": true,
+      "routed_transport": "terminal",
+      "backend_discovery": "unavailable in fallback harness",
+      "terminal_receipt": "enter_dispatched",
+      "task_text_writes": 1,
+      "new_native_turns": 1,
+      "native_turn_status": "completed",
+      "returned_expected_marker": true,
+      "attached_callback_watch": false
+    }
+  ],
+  "dedicated_native_inspect_and_controls": {
+    "native_inspect": {
+      "matched_live_backend_uuid": true,
+      "enters": 1,
+      "dismissal": {
+        "keys": [
+          "Escape"
+        ],
+        "dismiss_count": 1,
+        "restored_idle": true
+      },
+      "fields": [
+        "Server",
+        "Model",
+        "Directory",
+        "Permissions",
+        "Session"
+      ]
+    },
+    "model": {
+      "rowCount": 8,
+      "efforts": [
+        "medium",
+        "low"
+      ]
+    },
+    "permissions": {
+      "current": "read_only",
+      "choices": [
+        "ask_for_approval",
+        "approve_for_me",
+        "full_access",
+        "read_only"
+      ],
+      "changed": false,
+      "centeredFullAccessConfirmationRecognized": true,
+      "escapeInsteadOfConfirm": true,
+      "finalEffective": "Read Only (Ask for approval)"
+    },
+    "folder_trust": {
+      "realCapturedLocalPrompt": true,
+      "activity": "awaiting_approval",
+      "approvalBlocked": true,
+      "approvable": false,
+      "promptKind": "folder_trust",
+      "inputDeliveryAttempts": 0
+    },
+    "async_question": {
+      "scope": "upstream delta and automatic fixture coverage only",
+      "note": "independent typed blocking question was exercised by backend flow"
+    }
+  }
+}

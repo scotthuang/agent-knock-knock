@@ -1,5 +1,9 @@
 # Pi and DeepSeek Harness connector compatibility
 
+## Codex CLI 0.175.0 — core 0.16.29
+
+Pi `0.1.0-poc.37` and DeepSeek Harness `0.1.0-rc.43` each pin core `0.16.29` on npm `next`. The core supplies Codex CLI 0.175.0 compatibility for both connectors. [Verified operations and limitations](./codex-0.175.0-compatibility.md)
+
 ## Claude Code 2.1.331 — core 0.16.28
 
 Pi `0.1.0-poc.36` and DeepSeek Harness `0.1.0-rc.42` pin core `0.16.28` on npm `next`. Both connectors can verify an exact multiline paste and follow the accepted task using Claude's job inventory when its private timeline is absent. Their existing Host ranges still apply. [Claude 2.1.331 evidence and coverage](./evidence/claude-background-573.md)

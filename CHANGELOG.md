@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.16.29 / Pi 0.1.0-poc.37 / DeepSeek Harness 0.1.0-rc.43 — 2026-12-09
+
+- Codex CLI 0.175.0 can use the shared backend and the updated terminal layout. AKK checks the input between the new composer borders, reads the exact session from the tabbed `/status` report, and recognizes the updated folder-trust prompt as requiring local user input. [Verified operations and limitations](docs/codex-0.175.0-compatibility.md)
+- Visible final answers remain readable when the native response also carries prompt wellbeing scores. AKK preserves the requested display mode and omits the private scores.
+- Pi `0.1.0-poc.37` and DeepSeek Harness `0.1.0-rc.43` pin core `0.16.29` on npm `next`.
+
 ## 0.16.28 / Pi 0.1.0-poc.36 / DeepSeek Harness 0.1.0-rc.42 — 2026-12-03
 
 - Managed Send on Claude Code 2.1.331 can confirm a multiline paste from its exact contents and Claude's input history, including four-digit hexadecimal paste IDs. An idle main prompt can also show the native agent count and the right-aligned undo hint. Drafts, working prompts and unknown footer text continue to block input.

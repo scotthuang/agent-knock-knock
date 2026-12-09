@@ -622,6 +622,30 @@ for (const version of ["0.162.1", "0.164.0", "0.165.0", "0.166.0", "0.167.0", "0
 });
 
 
+test("Codex 0.175.0 pairs the Composer rules without treating draft text or a partial popup as ready", () => {
+  const version = "0.175.0";
+  const rule = "─".repeat(80);
+  const footer = "  GPT-6.1-Sol low · /tmp/test";
+  const frame = (body: string, close = rule, tail = "  ← for agents · ? for shortcuts") =>
+    [rule, "\x1b[1m›\x1b[0m " + body, close, footer, tail].join("\n");
+  const classify = (screen: string, expected = "pending draft") =>
+    currentCodexComposerCapture(screen, expected, false, false, undefined, false, version)?.state;
+  const placeholder = "\x1b[2mAsk Codex to do anything\x1b[0m";
+  assert.equal(classify(frame(placeholder)), "exact_empty");
+  assert.equal(classify(frame("pending draft")), "exact_draft");
+  const multiline = frame("pending draft\n  " + rule);
+  assert.equal(classify(multiline, "pending draft\n" + rule), "exact_draft");
+  assert.equal(classify(multiline), "different_draft");
+  assert.notEqual(classify(frame("Ask Codex to do anything")), "exact_empty");
+  assert.equal(classify(frame(placeholder, rule.slice(1))), undefined);
+  assert.equal(classify(frame(placeholder, rule, "  Unknown input owner")), undefined);
+  const rows = ["› /status      show current session configuration and token usage",
+    "  /statusline  configure which items appear in the status line"];
+  const menu = ["\x1b[1;7m" + rows[0] + "\x1b[0m", rows[1], frame("/status", rule, "")].join("\n");
+  assert.ok(exactCodexFullscreenSlashComposerCapture(menu, "/status", rows, true, version));
+  assert.equal(exactCodexFullscreenSlashComposerCapture(menu.replace(rows[1], "  /other"), "/status", rows, true, version), undefined);
+});
+
 test("Codex 0.173.0 custom statusline alignment does not prove a native model/path footer", () => {
   for (const footer of [
     "  AKK-L AKK-R", " ".repeat(95) + "AKK-L AKK-R",

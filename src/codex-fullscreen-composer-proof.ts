@@ -64,6 +64,15 @@ export function captureCodexFullscreenComposerFrame(
     index > composerIndex && CODEX_FULLSCREEN_MODEL_FOOTER.test(line.trimEnd())
   );
   if (footerIndex < 0) return undefined;
+  // Newer TUIs draw matching horizontal rules around the editable region.
+  // Treat only this pair as layout. Preserve row offsets and original ANSI
+  // bytes for the styled placeholder, popup selection and digest checks.
+  const topRule = plainLines[composerIndex - 1]?.trimEnd();
+  if (topRule && /^─{20,}$/u.test(topRule) && footerIndex > composerIndex + 1 &&
+      plainLines[footerIndex - 1]!.trimEnd() === topRule) {
+    plainLines[composerIndex - 1] = "";
+    plainLines[footerIndex - 1] = "";
+  }
   const composerText = plainLines[composerIndex]!.replace(/^[›»]\s?/u, "").trimEnd();
   const footerTail = plainLines.slice(footerIndex + 1).filter((line) => line.trim());
   if (!closedCodexFullscreenFooterTail(footerTail, composerText)) return undefined;
@@ -215,14 +224,14 @@ function hasCodexSelectedPopupStyle(line: string): boolean {
       style.background === marker.style.background));
 }
 
-function codexStyledCharacters(line: string): readonly CodexStyledCharacter[] | undefined {
+export function codexStyledCharacters(line: string, allowTabUnderline = false): readonly CodexStyledCharacter[] | undefined {
   const cells: CodexStyledCharacter[] = [];
   let style: CodexCellStyle = RESET_STYLE;
   for (let offset = 0; offset < line.length;) {
     if (line[offset] === "\x1b") {
       const escape = /^\x1b\[([0-9;]*)m/u.exec(line.slice(offset));
       if (!escape) return undefined;
-      const next = codexSgrStyle(style, escape[1]!);
+      const next = codexSgrStyle(style, escape[1]!, allowTabUnderline);
       if (!next) return undefined;
       style = next;
       offset += escape[0].length;
@@ -236,11 +245,12 @@ function codexStyledCharacters(line: string): readonly CodexStyledCharacter[] | 
   return cells;
 }
 
-function codexSgrStyle(previous: CodexCellStyle, parameters: string): CodexCellStyle | undefined {
+function codexSgrStyle(previous: CodexCellStyle, parameters: string, allowTabUnderline: boolean): CodexCellStyle | undefined {
   const codes = parameters.split(";").map(Number);
   let style = previous;
   for (let index = 0; index < codes.length; index += 1) {
     const code = codes[index]!;
+    if (allowTabUnderline && (code === 4 || code === 24)) continue;
     if ([38, 48].includes(code)) {
       const color = codexSgrColor(codes.slice(index + 1));
       if (!color) return undefined;

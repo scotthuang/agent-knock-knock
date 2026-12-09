@@ -23,6 +23,22 @@ test("Desktop final results keep ordinary messages, and honor the native show an
   assert.deepEqual(project({ moderated: true, display: skip }), { final_text: "fixture reply", final_text_display: [skip] });
 });
 
+test("the shared backend's prompt scores never change the recovered answer directive or escape the projection", () => {
+  const promptWellbeingResults = [{ inputItemId: "PRIVATE input", scores: { PRIVATE: 0.8 }, labels: ["PRIVATE label"] }];
+  for (const moderation of [
+    { moderated: false, display: null },
+    { moderated: true, display: { version: 1, mode: "show", trustedContacts: "check" } },
+    { moderated: true, display: { version: 1, mode: "hide", replacement: { kind: "wellbeingPromptHelpline" } } },
+    { moderated: true, display: { version: 1, mode: "block", reason: { kind: "cyber" } } }
+  ]) {
+    const original = project(moderation);
+    for (const scores of [null, promptWellbeingResults]) {
+      assert.deepEqual(project({ ...moderation, promptWellbeingResults: scores }), original);
+    }
+  }
+  assert.equal(project({ moderated: false, display: null, futureDisplayRequirement: true }).final_text, "");
+});
+
 test("a checked Desktop answer returns visible parts and the contact notice on a completed native turn", () => {
   const display = { version: 1, mode: "show", trustedContacts: "check" } as const;
   const result = project({ moderated: true, display });
