@@ -1,5 +1,9 @@
 # Pi and DeepSeek Harness connector compatibility
 
+## Claude Code 2.1.331 managed paste and async completion — core 0.16.30
+
+Pi `0.1.0-poc.38` and DeepSeek Harness `0.1.0-rc.44` pin core `0.16.30` on npm `next`. AKK can recover acceptance from Claude’s paste cache and deliver the main agent’s final reply after all its recorded asynchronous agents complete.
+
 ## Codex CLI 0.175.0 — core 0.16.29
 
 Pi `0.1.0-poc.37` and DeepSeek Harness `0.1.0-rc.43` each pin core `0.16.29` on npm `next`. The core supplies Codex CLI 0.175.0 compatibility for both connectors. [Verified operations and limitations](./codex-0.175.0-compatibility.md)
