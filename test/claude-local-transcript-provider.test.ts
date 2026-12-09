@@ -1,5 +1,5 @@
 import { createClaudeBackgroundContinuationFixture } from "./support/claude-background-continuation.js";
-import { claude331PastedRoot, claude331PasteHistory, claude331Pastes } from "./fixtures/claude-331-managed-paste.js";
+import { claude331CachedHistory, claude331CachedPaste, claude331PastedRoot, claude331PasteHistory, claude331Pastes } from "./fixtures/claude-331-managed-paste.js";
 import { detectClaudeBackgroundContinuationCompletion, observeClaudeBackgroundContinuation, observeClaudeBackgroundContinuationWithReader } from "../src/claude-background-continuation.js";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -2233,6 +2233,79 @@ test("the first managed paste in a fresh Claude session is provable after a larg
   fs.renameSync(history, history + ".old");
   fs.writeFileSync(history, old + witness, { mode: 0o600 });
   assert.equal(f.detectAcceptance(anchor, sample.text), undefined, "a rotated history cannot reuse an old file offset");
+});
+
+test("Claude cached paste acceptance requires a unique history witness and exact bytes in the owned cache", {
+  skip: process.platform === "win32"
+}, t => {
+  const f = createFixture(t);
+  const sample = claude331CachedPaste;
+  const history = path.join(f.claudeHome, "history.jsonl");
+  fs.writeFileSync(history, "", { mode: 0o600 });
+  const anchor = f.capture(true);
+  const row = claude331CachedHistory(f.workspace, f.sessionId);
+  const slot = row.pastedContents[sample.slot];
+  const writeHistory = (...rows: unknown[]) => fs.writeFileSync(history, rows.map(jsonLine).join(""));
+  const cache = path.join(f.claudeHome, "paste-cache");
+  const file = path.join(cache, slot.contentHash + ".txt");
+  fs.mkdirSync(cache, { mode: 0o755 });
+  f.write([claude331PastedRoot(sample)]);
+  writeHistory(row);
+  const accept = () => f.detectAcceptance(anchor, sample.text);
+  assert.equal(accept(), undefined, "a cache key alone is not evidence");
+  fs.writeFileSync(file, sample.text.replace("  two", "\t two"), { mode: 0o600 });
+  assert.equal(accept(), undefined, "a whitespace change invalidates the cache witness");
+  fs.writeFileSync(file, sample.text + "\n");
+  assert.equal(accept(), undefined, "the expected bytes as a prefix cannot authenticate a longer cache file");
+  fs.writeFileSync(file, sample.text);
+  assert.equal(accept()?.acceptanceId, sample.uuid);
+  const original = fs.statSync(file);
+  const fstat = fs.fstatSync;
+  let replaced = false;
+  const hook = t.mock.method(fs, "fstatSync", (fd: number) => {
+    const opened = fstat(fd);
+    if (!replaced && opened.dev === original.dev && opened.ino === original.ino) {
+      replaced = true;
+      fs.writeFileSync(file + ".next", sample.text, { mode: 0o600 });
+      fs.renameSync(file + ".next", file);
+    }
+    return opened;
+  });
+  try {
+    assert.equal(accept(), undefined, "even identical cache bytes cannot authorize an inode swap during sampling");
+    assert.ok(replaced);
+  } finally {
+    hook.mock.restore();
+  }
+  assert.equal(accept()?.acceptanceId, sample.uuid, "the next stable sample can succeed");
+
+  for (const contentHash of ["../paste-cache/" + slot.contentHash, slot.contentHash.toUpperCase(), "1234567890abcdef"]) {
+    const alternate = path.join(cache, contentHash + ".txt");
+    if (!fs.existsSync(alternate)) fs.writeFileSync(alternate, sample.text, { mode: 0o600 });
+    writeHistory({ ...row, pastedContents: { [sample.slot]: { ...slot, contentHash } } });
+    assert.equal(accept(), undefined, "invalid cache keys cannot authenticate even an exact copy");
+  }
+  writeHistory({ ...row, pastedContents: { [sample.slot]: { ...slot, content: sample.text } } });
+  assert.equal(accept()?.acceptanceId, sample.uuid, "an exact inline witness retains its existing authority");
+  writeHistory({ ...row, pastedContents: { [sample.slot]: { ...slot, content: "different inline bytes" } } });
+  assert.equal(accept(), undefined, "a correct cache cannot override conflicting inline bytes");
+  writeHistory(row, row);
+  assert.equal(accept(), undefined, "duplicate history candidates are ambiguous");
+  writeHistory(row);
+  fs.renameSync(file, file + ".original");
+  fs.symlinkSync(file + ".original", file);
+  assert.equal(accept(), undefined, "cache file symlink");
+  fs.unlinkSync(file);
+  fs.renameSync(file + ".original", file);
+  fs.chmodSync(file, 0o644);
+  assert.equal(accept(), undefined, "non-private cache file");
+  fs.chmodSync(file, 0o600);
+  fs.chmodSync(cache, 0o777);
+  assert.equal(accept(), undefined, "writable cache directory");
+  fs.chmodSync(cache, 0o755);
+  fs.renameSync(cache, cache + ".original");
+  fs.symlinkSync(cache + ".original", cache);
+  assert.equal(accept(), undefined, "cache directory symlink");
 });
 
 test("Claude managed paste verification rejects lookalikes, extra bytes and ambiguous candidates", t => {
