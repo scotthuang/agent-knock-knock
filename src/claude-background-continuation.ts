@@ -9,7 +9,7 @@ import { claudeTranscriptFileId, ClaudeTranscriptSampleChanged, resolveClaudeTra
 import { orderClaudePrewrittenAttachments } from "./claude-transcript-record-order.js";
 import { inheritedManagedPaste } from "./claude-managed-paste.js";
 import type { TerminalCompletionEvidence, TerminalDurableCompletionRequest } from "./terminal-agent-adapter.js";
-import { isRecord, nonBlankString, recordValue } from "./value-guards.js";
+import { isRecord, recordValue } from "./value-guards.js";
 
 type AcceptedSource = NonNullable<ReturnType<typeof readAcceptedClaudeContinuationSource>>;
 type BackgroundJob = NonNullable<ReturnType<typeof observeClaudeBackgroundJob>>;
@@ -185,20 +185,7 @@ interface ObserveContinuationOptions {
   foregroundVerifiedDead?: boolean;
 }
 
-/** Only an existing, generation-bound managed receipt may transfer completion observation. */
-export function acceptedClaudeTurnEvidence(request: TerminalDurableCompletionRequest): unknown {
-  const context = recordValue(request.context);
-  const conversation = recordValue(context?.conversation);
-  const takeover = recordValue(conversation?.native_session_takeover);
-  const receipt = recordValue(takeover?.terminal_bridge_submission);
-  if (!conversation || !["waiting_for_agent", "stalled"].includes(String(conversation.status)) ||
-      takeover?.terminal_bridge !== true || !receipt || receipt.status !== "agent_accepted" ||
-      !nonBlankString(takeover.terminal_bridge_message_id) || receipt.message_id !== takeover.terminal_bridge_message_id ||
-      receipt.turn_id !== conversation.turn_id || !nonBlankString(receipt.turn_id) ||
-      receipt.native_thread_id !== conversation.native_thread_id || !nonBlankString(receipt.native_thread_id) ||
-      receipt.executor_kind !== "claude" || receipt.request_hash !== request.requestHash) return undefined;
-  return receipt.acceptance_evidence;
-}
+export { acceptedClaudeTurnEvidence } from "./claude-accepted-turn.js";
 
 function sameJob(expected: BackgroundJob, other: BackgroundJob | undefined): boolean {
   return !!other && other.sessionId === expected.sessionId && other.version === expected.version &&

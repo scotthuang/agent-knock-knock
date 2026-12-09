@@ -1,3 +1,5 @@
+import { acceptedClaudeTurnEvidence, assertSameClaudeTranscriptAcceptance } from "./claude-accepted-turn.js";
+import { completedClaudeAgentPhase, hasClaudeAgentNotificationForInput } from "./claude-agent-phases.js";
 import { hasBlockingCompletionWork, hasUnresolvedBackgroundWork } from "./claude-transcript-background-policy.js";
 import { hasClosedClaudeToolBatches } from "./claude-native-transcript-chain.js";
 import { captureClaudePasteHistoryBoundary, verifyManagedPaste, type VerifiedManagedPaste } from "./claude-managed-paste.js";
@@ -1837,7 +1839,19 @@ export function detectClaudeTranscriptCompletion(
   if (!snapshot) {
     return undefined;
   }
-  const completion = completionFromRecords(snapshot);
+  const receipt = acceptedClaudeTurnEvidence(request);
+  let acceptedAgentRoot: string | undefined;
+  if (isRecord(receipt) && hasClaudeAgentNotificationForInput(snapshot.records, receipt.acceptanceId, isClaudeRootHumanPrompt)) {
+    const saved = validateTerminalSubmissionAcceptanceEvidence(receipt, {
+      source: "claude_transcript", nativeThreadId: snapshot.sessionId, requestHash: snapshot.expectedRequestHash
+    });
+    snapshot.expectedPromptUuid = saved.acceptanceId;
+    const observed = acceptanceEvidenceFromSnapshot(snapshot);
+    if (!observed) return undefined;
+    assertSameClaudeTranscriptAcceptance(saved, observed, snapshot);
+    acceptedAgentRoot = saved.acceptanceId;
+  }
+  const completion = completionFromRecords(snapshot, { acceptedAgentRoot });
   const agent = exactInteractiveAgent(options.agentRows, runtimePidFromContext(request.context)!);
   if (agent && !isClaudeAgentIdleState(agent) && agent.status !== "shell") {
     if (completion) {
@@ -2106,46 +2120,6 @@ function acceptanceEvidenceFromSnapshot(
   };
 }
 
-function assertSameClaudeTranscriptAcceptance(
-  persisted: TerminalSubmissionAcceptanceEvidence,
-  observed: ClaudeTranscriptAcceptanceEvidence,
-  snapshot: ClaudeTranscriptTurnSnapshot
-): void {
-  const persistedMetadata = isRecord(persisted.metadata)
-    ? persisted.metadata
-    : undefined;
-  const observedMetadata = isRecord(observed.metadata)
-    ? observed.metadata
-    : undefined;
-  const persistedEndOffset = nonNegativeInteger(
-    persistedMetadata?.observed_end_offset_bytes
-  );
-  if (
-    persisted.source !== "claude_transcript" ||
-    persisted.kind !== "native_user_turn" ||
-    persisted.acceptanceId !== observed.acceptanceId ||
-    persisted.acceptedAt !== observed.acceptedAt ||
-    persisted.anchorFingerprint !== observed.anchorFingerprint ||
-    !persistedMetadata ||
-    !observedMetadata ||
-    persistedMetadata.prompt_uuid !== observedMetadata.prompt_uuid ||
-    persistedMetadata.claude_version !== observedMetadata.claude_version ||
-    persistedMetadata.transcript_file_id !==
-      observedMetadata.transcript_file_id ||
-    persistedMetadata.anchor_offset_bytes !==
-      observedMetadata.anchor_offset_bytes ||
-    persistedMetadata.agent_started_at_ms !==
-      observedMetadata.agent_started_at_ms ||
-    persistedEndOffset === undefined ||
-    persistedEndOffset <= snapshot.anchor.offset_bytes ||
-    persistedEndOffset > snapshot.observedEndOffsetBytes
-  ) {
-    throw new Error(
-      "persisted Claude acceptance evidence does not match the exact anchored prompt"
-    );
-  }
-}
-
 /**
  * Detects exactly one unresolved foreground Bash tool use for the current
  * AKK-managed Claude turn. It uses the same anchored, owner-private,
@@ -2383,7 +2357,7 @@ function matchingManagedPrompt(
 
 export function completionFromRecords(
   snapshot: Pick<ClaudeTranscriptTurnSnapshot, "records" | "sessionId" | "cwd" | "expectedRequestHash" | "expectedPromptText" | "expectedPromptUuid" | "transcriptFileId" | "managedPaste">,
-  options: { requireVerifiableCompletionSignal?: boolean; allowClosedToolBatches?: boolean } = {}
+  options: { requireVerifiableCompletionSignal?: boolean; allowClosedToolBatches?: boolean; acceptedAgentRoot?: string } = {}
 ): TerminalCompletionEvidence | undefined {
   const {
     records,
@@ -2470,10 +2444,13 @@ export function completionFromRecords(
     }
     return undefined;
   };
+  const phaseEnd = options.acceptedAgentRoot === promptUuid &&
+    descendants.every(row => managedExecutionDirectoryMatches(row.cwd, snapshot.cwd))
+    ? completedClaudeAgentPhase(prompt, turnRecords, descendants, isClaudeRootHumanPrompt) : undefined;
   if (descendants.some((record) =>
     record.isSidechain === true ||
     nonEmptyString(record.agentId) !== undefined ||
-    hasBlockingCompletionWork(record, descendants)
+    (!phaseEnd && hasBlockingCompletionWork(record, descendants))
   )) {
     return absentOrUnverifiable();
   }
@@ -2485,7 +2462,7 @@ export function completionFromRecords(
     return absentOrUnverifiable();
   }
 
-  const durations = descendantRecords(
+  const durations = phaseEnd ? [phaseEnd] : descendantRecords(
     turnRecords,
     recordsByUuid,
     promptUuid,
