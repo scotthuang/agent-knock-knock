@@ -1760,3 +1760,37 @@ test("deduplicated detector notice preserves the new diagnostic without claiming
   assert.equal(prepare(duplicate.conversation, repeated).prepared, undefined);
   assert.equal(h.order.length, operations, "the same degraded episode does not prepare again per poll");
 });
+
+test("a managed Claude async-agent turn delivers only the resumed main answer across repeated polls", {
+  skip: process.platform === "win32"
+}, async t => {
+  const { claudeAgentPhases } = await import("./support/claude-agent-phases.js");
+  const f = claudeAgentPhases(t), h = createHarness();
+  Object.assign(h.conversation, { ...f.conversation, gateway_method: "agent-knock-knock.callback",
+    executor: { ...h.conversation.executor, kind: "claude" } });
+  const delivered: string[] = [];
+  h.ports.delivery.deliver = () => {
+    delivered.push("done");
+    return { kind: "test", injection: { status: "accepted" }, wake: { status: "accepted" } };
+  };
+  const poll = () => {
+    const completion = f.observe();
+    if (!completion) return;
+    assert.equal(completion.metadata?.prompt_uuid, f.root.uuid);
+    assert.equal(completion.text, "Final research result");
+    const prepared = h.service.prepareTerminalCompletion({ options: { statePath: STATE_PATH }, statePath: STATE_PATH,
+      logPath: LOG_PATH, conversationId: h.conversation.conversation_id, actor: "claude-code", terminalControl: TERMINAL_CONTROL,
+      terminalMessageId: "message-1", completion });
+    if (prepared.claimed) h.service.runPrepared(prepared.prepared);
+  };
+  poll();
+  assert.equal(delivered.length, 0, "15:33 pending child");
+  f.append(f.notification());
+  poll();
+  assert.equal(delivered.length, 0, "notification alone");
+  f.finish();
+  poll();
+  poll();
+  assert.deepEqual(delivered, ["done"], "16:00 and repeated observation");
+  assert.equal(h.order.filter(event => event === "append:terminal_bridge_completion_claimed").length, 1);
+});

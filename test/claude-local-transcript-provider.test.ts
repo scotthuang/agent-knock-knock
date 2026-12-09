@@ -3994,3 +3994,50 @@ test("a partial source append after foreground exit defers the death decision un
   assert.equal(result?.status, "completed");
   if (result?.status === "completed") assert.equal(result.completion.metadata?.prompt_uuid, f.acceptanceEvidence.acceptanceId);
 });
+
+test("Claude agent phases require every child's own native terminal within the accepted input", {
+  skip: process.platform === "win32"
+}, async t => {
+  const { claudeAgentPhases } = await import("./support/claude-agent-phases.js");
+  for (const mode of ["missing", "human", "tool mismatch", "task mismatch", "still pending", "duplicate", "conflict", "next input", "wrong generation", "foreign directory", "malformed duplicate UUID", "conflicting header", "all complete"]) {
+    await t.test(mode, t => {
+      const two = mode === "still pending" || mode === "all complete";
+      const f = claudeAgentPhases(t, two ? 2 : 1);
+      if (mode !== "missing") {
+        const notice = f.notification();
+        if (mode === "foreign directory") notice.cwd = "/unrelated-workspace";
+        if (mode === "conflicting header") notice.message.content = notice.message.content.replace("<summary>", "<status>failed</status>\n<summary>");
+        if (mode === "tool mismatch") notice.message.content = notice.message.content.replace("tool-1", "tool-9");
+        if (mode === "task mismatch") notice.message.content = notice.message.content.replace("agent-1", "agent-9");
+        if (mode === "wrong generation") f.submission.turn_id = "previous-turn";
+        if (mode === "human" || mode === "next input") {
+          f.append({ ...notice, origin: { kind: "human" }, promptSource: "user", turnOrigin: "human",
+            message: { role: "user", content: mode === "human" ? notice.message.content : "A later task" } });
+          if (mode === "next input") f.append(f.notification());
+        } else f.append(notice);
+        if (mode === "malformed duplicate UUID") f.append({ ...notice, uuid: "unparseable-record" });
+        if (mode === "duplicate" || mode === "conflict") f.append(f.notification(1, mode === "conflict" ? "failed" : "completed"));
+        if (mode === "all complete") f.append(f.notification(2));
+      }
+      f.finish();
+      assert.equal(f.observe()?.text, mode === "all complete" ? "Final research result" : undefined);
+    });
+  }
+});
+
+test("a notification on a later input leaves an ordinary foreground completion independently readable", {
+  skip: process.platform === "win32"
+}, async t => {
+  const { claudeAgentPhases } = await import("./support/claude-agent-phases.js");
+  const f = claudeAgentPhases(t, 0);
+  const original = f.observe();
+  assert.ok(original);
+  const next = f.notification();
+  f.append({ ...next, origin: { kind: "human" }, promptSource: "user", turnOrigin: "human",
+    message: { role: "user", content: "Run another task" } });
+  f.append(f.notification());
+  f.finish();
+  // The ordinary single-phase reader previously worked without a verifiable saved receipt.
+  Object.assign(f.submission.acceptance_evidence!, { anchorFingerprint: "invalid" });
+  assert.deepEqual(f.observe(), original);
+});

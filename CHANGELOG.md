@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Managed Send can confirm a multiline Claude Code 2.1.331 input when Claude stores the pasted text in its local cache. AKK verifies the full cached text against the request so the original turn can deliver its final reply.
+- On Claude Code 2.1.331, a managed turn can deliver the parent agent’s final reply after its asynchronous child tasks have returned verified completion notifications. Intermediate replies while a child is still running stay pending.
 
 ## 0.16.29 / Pi 0.1.0-poc.37 / DeepSeek Harness 0.1.0-rc.43 — 2026-12-09
 
