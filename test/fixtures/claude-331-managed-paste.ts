@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 // Modeled on Claude 2.1.331 records. UUIDs, prompt text and absolute times are synthetic.
 export const claude331Pastes = [
   { pasteId: "5563", slot: 1, additionalLines: 9, historyDelayMs: 46, uuid: "ce000000-0000-4000-8000-000000000001", promptId: "ce000000-0000-4000-8000-000000000002",
@@ -25,4 +27,22 @@ export function claude331PastedRoot(sample: typeof claude331Pastes[number]) {
     turnOrigin: "human", userType: "external",
     message: { role: "user", content: `\n\n<pasted_content id="${sample.pasteId}">\n${sample.text}\n</pasted_content id="${sample.pasteId}">\n` }
   };
+}
+
+/** Sanitized twelve-line request in Claude's contentHash-only history format. */
+export const claude331CachedPaste = {
+  ...claude331Pastes[2],
+  additionalLines: 11,
+  text: [
+    "【现场】请检查本地文件", "/tmp/demo/README.md", "", "```text",
+    "tab\tand  two spaces", "```", "甲".repeat(400), "乙".repeat(400),
+    "one", "two", "", "仅返回本单结果"
+  ].join("\n")
+};
+
+export function claude331CachedHistory(project: string, sessionId: string, timestamp = claude331CachedPaste.timestamp) {
+  const sample = claude331CachedPaste;
+  const history = claude331PasteHistory(sample, project, sessionId, timestamp);
+  const contentHash = createHash("sha256").update(sample.text).digest("hex").slice(0, 16);
+  return { ...history, pastedContents: { [sample.slot]: { id: sample.slot, type: "text", contentHash } } };
 }

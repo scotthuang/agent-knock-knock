@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { isRecord } from "./value-guards.js";
@@ -27,12 +28,12 @@ function isOwnedDirectory(entry: fs.Stats, uid: number): boolean {
   return entry.isDirectory() && entry.uid === uid && (entry.mode & 0o022) === 0;
 }
 
-/** Use only one stable, owner-private file inside the bound config directory. */
-function withPrivateHistory<T>(configDir: string, read: (fd: number, stat: fs.Stats) => T): T | undefined {
+/** Read a stable, owner-private file in an owned directory that disallows third-party writes. */
+function withPrivateFile<T>(directory: string, name: string, read: (fd: number, stat: fs.Stats) => T): T | undefined {
   const uid = process.getuid?.();
-  const parent = fs.lstatSync(configDir);
+  const parent = fs.lstatSync(directory);
   if (uid === undefined || !isOwnedDirectory(parent, uid)) return undefined;
-  const file = path.join(configDir, "history.jsonl");
+  const file = path.join(directory, name);
   const before = fs.lstatSync(file);
   if (!before.isFile() || before.uid !== uid || (before.mode & 0o077)) return undefined;
   const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
@@ -41,7 +42,7 @@ function withPrivateHistory<T>(configDir: string, read: (fd: number, stat: fs.St
     if (!sameInode(before, opened) || before.ctimeMs !== opened.ctimeMs || before.size !== opened.size) return undefined;
     const result = read(fd, opened);
     const after = fs.lstatSync(file);
-    const dir = fs.lstatSync(configDir);
+    const dir = fs.lstatSync(directory);
     if (!sameInode(before, after) || before.ctimeMs !== after.ctimeMs || before.size !== after.size ||
         !sameInode(parent, dir) || !isOwnedDirectory(dir, uid)) return undefined;
     return result;
@@ -58,34 +59,48 @@ function isLineBoundary(fd: number, offset: number): boolean {
 /** A verified pre-Send byte boundary makes a first paste provable even in a large shared history. */
 export function captureClaudePasteHistoryBoundary(configDir: string): ClaudePasteHistoryBoundary | undefined {
   try {
-    return withPrivateHistory(configDir, (fd, stat) => isLineBoundary(fd, stat.size)
+    return withPrivateFile(configDir, "history.jsonl", (fd, stat) => isLineBoundary(fd, stat.size)
       ? { device: String(stat.dev), inode: String(stat.ino), offset_bytes: stat.size } : undefined);
   } catch {
     return undefined;
   }
 }
 
-function historyTail(configDir: string, boundary?: ClaudePasteHistoryBoundary) {
-  return withPrivateHistory(configDir, (fd, stat) => {
-    const start = boundary?.offset_bytes ?? Math.max(0, stat.size - HISTORY_TAIL_BYTES);
-    if (boundary && (boundary.device !== String(stat.dev) || boundary.inode !== String(stat.ino) ||
-        start > stat.size || stat.size - start > HISTORY_TAIL_BYTES || !isLineBoundary(fd, start))) return undefined;
-    const buf = Buffer.alloc(stat.size - start);
-    if (fs.readSync(fd, buf, 0, buf.length, start) !== buf.length || buf.at(-1) !== 10) return undefined;
-    const truncated = !boundary && start > 0;
-    const offset = truncated ? buf.indexOf(10) + 1 : 0;
-    return { lines: buf.toString("utf8", offset, buf.length - 1).split("\n"), truncated };
-  });
+function historyTail(fd: number, stat: fs.Stats, boundary?: ClaudePasteHistoryBoundary) {
+  const start = boundary?.offset_bytes ?? Math.max(0, stat.size - HISTORY_TAIL_BYTES);
+  if (boundary && (boundary.device !== String(stat.dev) || boundary.inode !== String(stat.ino) ||
+      start > stat.size || stat.size - start > HISTORY_TAIL_BYTES || !isLineBoundary(fd, start))) return undefined;
+  const buf = Buffer.alloc(stat.size - start);
+  if (fs.readSync(fd, buf, 0, buf.length, start) !== buf.length || buf.at(-1) !== 10) return undefined;
+  const truncated = !boundary && start > 0;
+  const offset = truncated ? buf.indexOf(10) + 1 : 0;
+  return { lines: buf.toString("utf8", offset, buf.length - 1).split("\n"), truncated };
 }
 
-function isSingleHistoryPaste(entry: Record<string, unknown>, text: string): boolean {
+function cachedPasteMatches(configDir: string, contentHash: unknown, text: string): boolean {
+  const expected = Buffer.from(text, "utf8");
+  const digest = createHash("sha256").update(expected).digest("hex");
+  // The history key selects a cache file. Only its complete, stable contents witness this request.
+  const key = digest.slice(0, 16);
+  if (contentHash !== key) return false;
+  return withPrivateFile(path.join(configDir, "paste-cache"), key + ".txt", (fd, stat) => {
+    if (stat.size !== expected.length) return false;
+    const bytes = Buffer.alloc(expected.length);
+    return fs.readSync(fd, bytes, 0, bytes.length, 0) === bytes.length &&
+      createHash("sha256").update(bytes).digest("hex") === digest && bytes.equals(expected);
+  }) === true;
+}
+
+function isSingleHistoryPaste(entry: Record<string, unknown>, text: string, configDir: string): boolean {
   if (!isRecord(entry.pastedContents)) return false;
   const slots = Object.entries(entry.pastedContents);
   if (slots.length !== 1) return false;
   const [key, paste] = slots[0];
   if (!isRecord(paste) || typeof paste.id !== "number" || !Number.isSafeInteger(paste.id) ||
-      paste.id <= 0 || String(paste.id) !== key || paste.type !== "text" || paste.content !== text) return false;
-  return entry.display === `[Pasted text #${key} +${text.split("\n").length - 1} lines]`;
+      paste.id <= 0 || String(paste.id) !== key || paste.type !== "text" ||
+      entry.display !== `[Pasted text #${key} +${text.split("\n").length - 1} lines]`) return false;
+  if ("content" in paste) return paste.content === text;
+  return cachedPasteMatches(configDir, paste.contentHash, text);
 }
 
 /** A literal transcript envelope alone cannot prove Claude added it. Corroborate with native paste history. */
@@ -95,21 +110,23 @@ export function hasClaudePasteHistoryWitness(configDir: string, cwd: string, ses
   if (!Number.isFinite(sent) || !Number.isFinite(at) || at < sent) return false;
   const from = Math.max(sent, at - HISTORY_WINDOW_MS);
   try {
-    const tail = historyTail(configDir, boundary);
-    if (!tail) return false;
-    let priorVisible = !tail.truncated;
-    let candidate: Record<string, unknown> | undefined;
-    for (const line of tail.lines) {
-      const entry: unknown = JSON.parse(line);
-      if (!isRecord(entry) || entry.sessionId !== sessionId || entry.project !== cwd) continue;
-      const timestamp = entry.timestamp;
-      if (typeof timestamp !== "number" || !Number.isSafeInteger(timestamp)) return false;
-      if (timestamp < from) { priorVisible = true; continue; }
-      if (timestamp > at + HISTORY_WINDOW_MS) continue;
-      if (candidate) return false;
-      candidate = entry;
-    }
-    return priorVisible && candidate !== undefined && isSingleHistoryPaste(candidate, expectedText);
+    return withPrivateFile(configDir, "history.jsonl", (fd, stat) => {
+      const tail = historyTail(fd, stat, boundary);
+      if (!tail) return false;
+      let priorVisible = !tail.truncated;
+      let candidate: Record<string, unknown> | undefined;
+      for (const line of tail.lines) {
+        const entry: unknown = JSON.parse(line);
+        if (!isRecord(entry) || entry.sessionId !== sessionId || entry.project !== cwd) continue;
+        const timestamp = entry.timestamp;
+        if (typeof timestamp !== "number" || !Number.isSafeInteger(timestamp)) return false;
+        if (timestamp < from) { priorVisible = true; continue; }
+        if (timestamp > at + HISTORY_WINDOW_MS) continue;
+        if (candidate) return false;
+        candidate = entry;
+      }
+      return priorVisible && candidate !== undefined && isSingleHistoryPaste(candidate, expectedText, configDir);
+    }) === true;
   } catch {
     // Missing, unsafe, racing or ambiguous samples convey no authority; the monitor can sample again.
     return false;

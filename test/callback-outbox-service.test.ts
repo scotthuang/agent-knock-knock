@@ -1,3 +1,10 @@
+import fs from "node:fs";
+import path from "node:path";
+import { createHash } from "node:crypto";
+import { TerminalAcceptanceApplicationService } from "../src/terminal-acceptance-application-service.js";
+import { claudeMonitorIncident } from "./support/claude-monitor-incident.js";
+import { claude331CachedHistory, claude331CachedPaste, claude331PastedRoot } from "./fixtures/claude-331-managed-paste.js";
+import { detectClaudeTranscriptAcceptance, detectClaudeTranscriptCompletion } from "../src/claude-local-transcript-provider.js";
 import { detectorDiagnostic, prepareDetectorNotification } from "../src/terminal-monitor-diagnostic-notification.js";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -59,13 +66,13 @@ test("callback route keeps its gateway URL independent of token rotation", () =>
   });
 });
 
-function createHarness(events: Array<Record<string, unknown>> = []) {
+function createHarness(events: Array<Record<string, unknown>> = [], executorKind: "codex" | "claude" = "codex") {
   const conversation = {
     ...createConversation({
       userRequest: "exercise callback preparation",
       sessionId: "session-a",
       turnId: "turn-a",
-      executorKind: "codex",
+      executorKind,
       now: NOW
     }),
     status: "waiting_for_agent" as const
@@ -642,6 +649,95 @@ test("terminal completion holds the state claim through outbox preparation", () 
     "writer:release",
     "resolve:completion-dispatch"
   ]);
+});
+
+test("a cache-backed Claude request delivers its own final exactly once across repeated completion polls", {
+  skip: process.platform === "win32"
+}, async t => {
+  const f = claudeMonitorIncident(t);
+  f.write(false, false); // Leave only the records from before the Send.
+  f.row.status = "idle";
+  const { sessionId, cwd } = f.request;
+  const sample = { ...claude331CachedPaste, timestamp: "2026-11-10T09:18:43.170Z" };
+  const h = createHarness([], "claude");
+  const submission = { message_id: "message-1", status: "enter_dispatched", enter_dispatched_at: sample.timestamp };
+  const takeover = { ...f.takeover, terminal_bridge_submission: submission };
+  Object.assign(h.conversation, { gateway_method: "agent-knock-knock.callback", native_session_takeover: takeover });
+  const request = { ...f.request, requestText: sample.text, requestHash: createHash("sha256").update(sample.text).digest("hex"),
+    context: { ...f.request.context, nativeTakeover: takeover, conversation: h.conversation } };
+  const opts = { claudeHome: f.home, agentRows: [f.row] };
+  const root = { ...claude331PastedRoot(sample), sessionId, cwd };
+  const append = (rows: Record<string, unknown>[]) => fs.appendFileSync(f.file, rows.map(row => JSON.stringify(row) + "\n").join(""));
+  const history = claude331CachedHistory(cwd, sessionId, sample.timestamp);
+  fs.writeFileSync(path.join(f.home, "history.jsonl"), JSON.stringify(history) + "\n", { mode: 0o600 });
+  append([root]);
+  const enteredAt = Date.parse(submission.enter_dispatched_at);
+  const acceptance = new TerminalAcceptanceApplicationService<Conversation>({
+    clock: { nowMs: () => enteredAt + 60_000 },
+    binding: { recover: async turn => ({ turn, state: "not_applicable" }) },
+    acceptance: { detect: async () => detectClaudeTranscriptAcceptance(request, opts) },
+    terminal: { proveExactDraftStillPresent: async () => false },
+    repository: { commit: async ({ turn, resolution }) => {
+      assert.equal(resolution.outcome, "agent_accepted");
+      assert.equal(resolution.evidence.acceptanceId, sample.uuid);
+      assert.equal(resolution.evidence.requestHash, request.requestHash);
+      Object.assign(submission, { status: resolution.outcome, acceptance_evidence: resolution.evidence });
+      return turn;
+    } }
+  });
+  const reconcile = () => acceptance.reconcile({ executor: "claude", turn: h.conversation,
+    project: turn => ({ turnStatus: turn.status, messageId: submission.message_id, submissionStatus: submission.status,
+      requestText: sample.text, enterDispatchedAtMs: enteredAt }) });
+  assert.equal((await reconcile()).outcome, "pending");
+  assert.equal(submission.status, "enter_dispatched");
+  const cache = path.join(f.home, "paste-cache");
+  fs.mkdirSync(cache, { mode: 0o755 });
+  const file = path.join(cache, history.pastedContents[sample.slot].contentHash + ".txt");
+  fs.writeFileSync(file, sample.text, { mode: 0o600 });
+  assert.equal((await reconcile()).outcome, "accepted");
+  assert.equal(submission.status, "agent_accepted");
+  fs.unlinkSync(file); // A saved native receipt remains valid after cache eviction.
+  const inspect = () => detectClaudeTranscriptCompletion(request, opts);
+  const final = (id: string, parentUuid: string, text: string, timestamp: string) => ({
+    type: "assistant", uuid: id, parentUuid, cwd, sessionId, version: "2.1.331", timestamp, isSidechain: false, entrypoint: "cli",
+    message: { role: "assistant", id, stop_reason: "end_turn", content: [{ type: "text", text }] }
+  });
+  const duration = (uuid: string, parentUuid: string, timestamp: string) => ({
+    type: "system", uuid, parentUuid, cwd, sessionId, version: "2.1.331", timestamp, isSidechain: false, entrypoint: "cli",
+    subtype: "turn_duration", durationMs: 200
+  });
+  const at = (n: number) => new Date(Date.parse(sample.timestamp) + n * 1000).toISOString();
+  const uuid = (n: number) => "dc000000-0000-4000-8000-" + String(n).padStart(12, "0");
+  const later = (parentUuid: string) => [
+    { ...root, uuid: uuid(3), parentUuid, promptId: uuid(4), timestamp: at(3), message: { role: "user", content: "Another task" } },
+    final(uuid(5), uuid(3), "Other task finished", at(4)), duration(uuid(6), uuid(5), at(5))
+  ];
+  const offset = fs.statSync(f.file).size;
+  append(later(sample.uuid));
+  assert.equal(inspect(), undefined, "another input's complete end-turn cannot settle the accepted paste");
+  fs.truncateSync(f.file, offset);
+  append([final(uuid(1), sample.uuid, "Original result", at(1)), duration(uuid(2), uuid(1), at(2)), ...later(uuid(2))]);
+
+  const delivered: string[] = [];
+  h.ports.delivery.deliver = () => {
+    delivered.push("accepted");
+    return { kind: "test", injection: { status: "accepted" }, wake: { status: "accepted" } };
+  };
+  for (let poll = 0; poll < 3; poll++) {
+    const completion = inspect();
+    assert.equal(completion?.metadata?.prompt_uuid, sample.uuid);
+    assert.equal(completion.text, "Original result");
+    const prepared = h.service.prepareTerminalCompletion({ options: { statePath: STATE_PATH },
+      statePath: STATE_PATH, logPath: LOG_PATH, conversationId: h.conversation.conversation_id, actor: "claude-code",
+      terminalControl: TERMINAL_CONTROL, terminalMessageId: "message-1", completion });
+    if (prepared.claimed) {
+      assert.equal(prepared.prepared.message.body, "Original result");
+      h.service.runPrepared(prepared.prepared);
+    }
+  }
+  assert.deepEqual(delivered, ["accepted"]);
+  assert.equal(h.order.filter(event => event === "append:terminal_bridge_completion_claimed").length, 1);
+  assert.equal(h.order.filter(event => event === "append:terminal_bridge_completion_detected").length, 1);
 });
 
 test("terminal completion claim conflict releases without preparing an outbox", () => {
