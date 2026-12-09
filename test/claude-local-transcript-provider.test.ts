@@ -3926,10 +3926,14 @@ test("Claude agent phases require every child's own native terminal within the a
   skip: process.platform === "win32"
 }, async t => {
   const { claudeAgentPhases } = await import("./support/claude-agent-phases.js");
-  for (const mode of ["missing", "human", "tool mismatch", "task mismatch", "still pending", "duplicate", "conflict", "next input", "wrong generation", "foreign directory", "malformed duplicate UUID", "conflicting header", "all complete"]) {
+  for (const mode of ["missing", "human", "tool mismatch", "task mismatch", "still pending", "duplicate", "conflict", "next input", "wrong generation", "foreign directory", "malformed duplicate UUID", "conflicting header", "all complete", "parallel complete", "wrong parallel owner", "omitted count", "omitted count with missing notice"]) {
     await t.test(mode, t => {
-      const two = mode === "still pending" || mode === "all complete";
-      const f = claudeAgentPhases(t, two ? 2 : 1);
+      const parallel = mode.includes("parallel");
+      const omitPendingCount = mode.startsWith("omitted count");
+      const two = parallel || omitPendingCount || mode === "still pending" || mode === "all complete";
+      const f = claudeAgentPhases(t, two ? 2 : 1, {
+        interleaved: parallel, wrongResultOwner: mode === "wrong parallel owner", omitPendingCount
+      });
       if (mode !== "missing") {
         const notice = f.notification();
         if (mode === "foreign directory") notice.cwd = "/unrelated-workspace";
@@ -3944,10 +3948,11 @@ test("Claude agent phases require every child's own native terminal within the a
         } else f.append(notice);
         if (mode === "malformed duplicate UUID") f.append({ ...notice, uuid: "unparseable-record" });
         if (mode === "duplicate" || mode === "conflict") f.append(f.notification(1, mode === "conflict" ? "failed" : "completed"));
-        if (mode === "all complete") f.append(f.notification(2));
+        if (parallel || mode === "all complete" || mode === "omitted count") f.append(f.notification(2));
       }
       f.finish();
-      assert.equal(f.observe()?.text, mode === "all complete" ? "Final research result" : undefined);
+      const complete = ["all complete", "parallel complete", "omitted count"].includes(mode);
+      assert.equal(f.observe()?.text, complete ? "Final research result" : undefined);
     });
   }
 });
@@ -3967,4 +3972,30 @@ test("a notification on a later input leaves an ordinary foreground completion i
   // The ordinary single-phase reader previously worked without a verifiable saved receipt.
   Object.assign(f.submission.acceptance_evidence!, { anchorFingerprint: "invalid" });
   assert.deepEqual(f.observe(), original);
+});
+
+test("durable Claude readers recover a completed async phase only against its verified acceptance", {
+  skip: process.platform === "win32"
+}, async t => {
+  const { claudeAgentPhases } = await import("./support/claude-agent-phases.js");
+  const f = claudeAgentPhases(t);
+  const fallback = (acceptanceEvidence?: unknown) =>
+    observeClaudeUserExplicitFallbackTranscript(f.request, { claudeHome: f.opts.claudeHome, acceptanceEvidence });
+  const first = fallback();
+  assert.equal(first.status, "pending");
+  assert.ok(first.status === "pending" && first.acceptance);
+  const saved = first.acceptance;
+  assert.equal(fallback(saved).status, "pending", "the intermediate duration leaves the child active");
+  f.append(f.notification());
+  assert.equal(fallback(saved).status, "pending", "the child notification alone cannot finish the main agent");
+  f.finish();
+  const recovered = fallback(saved);
+  assert.equal(recovered.status === "completed" && recovered.completion.text, "Final research result");
+  const dead = (acceptanceEvidence: unknown) =>
+    observeClaudeDeadProcessTranscriptCompletion(f.request, { ...f.opts, acceptanceEvidence });
+  const terminated = dead(saved);
+  assert.equal(terminated.status === "present" && terminated.completion.text, "Final research result");
+  const stale = { ...saved, nativeThreadId: "another-session" };
+  assert.equal(fallback(stale).status, "unavailable");
+  assert.equal(dead(stale).status, "unverifiable");
 });

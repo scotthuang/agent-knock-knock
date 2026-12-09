@@ -15,14 +15,16 @@ function isClaudeSessionTaskNotification(row: Row): boolean {
 }
 
 /** A later user's notification cannot select the completion policy for an earlier input. */
-export function hasClaudeAgentNotificationForInput(records: readonly Row[], input: unknown,
+export function hasClaudeAgentPhaseForInput(records: readonly Row[], input: unknown,
   isHuman: (row: Row) => boolean): boolean {
   if (!isClaudeNativeUuid(input)) return false;
   const start = records.findIndex(row => row.uuid === input && isHuman(row));
   if (start < 0) return false;
   for (let i = start + 1; i < records.length; i++) {
     if (isHuman(records[i])) return false;
-    if (isClaudeSessionTaskNotification(records[i])) return true;
+    const row = records[i], result = recordValue(row.toolUseResult);
+    if (isClaudeSessionTaskNotification(row) || (row.type === "user" && row.version === "2.1.331" &&
+        result?.status === "async_launched" && result.isAsync === true && nonBlankString(result.agentId))) return true;
   }
   return false;
 }
@@ -114,14 +116,15 @@ function verifyPhase(phase: Row[], previous: Row | undefined, ledger: Ledger,
   for (const row of phase.slice(previous ? 0 : 1, -1)) {
     if (!observeWork(row, phase, ledger)) return false;
   }
-  const count = end.pendingBackgroundAgentCount === undefined ? 0 : end.pendingBackgroundAgentCount;
-  return count === ledger.pending &&
+  const count = end.pendingBackgroundAgentCount;
+  // A missing optional count neither adds a child nor discharges one.
+  return (count === undefined || count === ledger.pending) &&
     !hasBlockingCompletionWork({ ...end, pendingBackgroundAgentCount: 0 }, phase);
 }
 
 /** Prove every intermediate duration and every native child terminal before selecting the final duration. */
-export function completedClaudeAgentPhase(prompt: Row, turn: Row[], descendants: Row[],
-  isInput: (row: Row) => boolean): Row | undefined {
+export function observeClaudeAgentPhase(prompt: Row, turn: Row[], descendants: Row[],
+  isInput: (row: Row) => boolean): Row | "pending" | undefined {
   if (prompt.version !== "2.1.331" || typeof prompt.sessionId !== "string" || descendants[0] !== prompt ||
       hasBlockingCompletionWork(prompt, descendants) || turn.some(r => ["assistant", "user", "system"].includes(String(r.type)) && !isClaudeNativeUuid(r.uuid))) return undefined;
   const ledger: Ledger = { calls: new Map(), tasks: new Map(), pending: 0 };
@@ -141,5 +144,6 @@ export function completedClaudeAgentPhase(prompt: Row, turn: Row[], descendants:
     previous = row;
     start = index + 1;
   }
-  return undefined;
+  // An intermediate duration closes this phase while linked children still owe a terminal notification.
+  return previous && ledger.pending > 0 ? "pending" : undefined;
 }

@@ -4,7 +4,9 @@ import type { TestContext } from "node:test";
 import { detectClaudeTranscriptAcceptance, detectClaudeTranscriptCompletion } from "../../src/claude-local-transcript-provider.js";
 import { claudeMonitorIncident } from "./claude-monitor-incident.js";
 
-export function claudeAgentPhases(t: TestContext, children = 1) {
+export function claudeAgentPhases(t: TestContext, children = 1, options: {
+  interleaved?: boolean; wrongResultOwner?: boolean; omitPendingCount?: boolean;
+} = {}) {
   const f = claudeMonitorIncident(t);
   f.write(false, false);
   f.row.status = "idle";
@@ -30,15 +32,23 @@ export function claudeAgentPhases(t: TestContext, children = 1) {
     const r = row("assistant");
     return { ...r, message: { id: r.uuid, role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text }] } };
   };
-  for (let i = 1; i <= children; i++) {
-    const owner = row("assistant");
-    append({ ...owner, message: { role: "assistant", id: owner.uuid, stop_reason: "tool_use",
-      content: [{ type: "tool_use", id: "tool-" + i, name: "Agent", input: { run_in_background: true } }] } });
-    append({ ...row("user"), sourceToolAssistantUUID: owner.uuid, toolUseResult: { status: "async_launched", isAsync: true, agentId: "agent-" + i },
+  const owners: string[] = [];
+  function appendResult(i: number) {
+    append({ ...row("user"), sourceToolAssistantUUID: options.wrongResultOwner ? owners[0] : owners[i - 1],
+      toolUseResult: { status: "async_launched", isAsync: true, agentId: "agent-" + i },
       message: { role: "user", content: [{ type: "tool_result", tool_use_id: "tool-" + i, content: "Launched" }] } });
   }
+  for (let i = 1; i <= children; i++) {
+    const owner = row("assistant");
+    owners.push(owner.uuid);
+    append({ ...owner, message: { role: "assistant", id: options.interleaved ? owners[0] : owner.uuid, stop_reason: "tool_use",
+      content: [{ type: "tool_use", id: "tool-" + i, name: "Agent", input: { run_in_background: true } }] } });
+    if (!options.interleaved) appendResult(i);
+  }
+  if (options.interleaved) owners.forEach((_, i) => appendResult(i + 1));
   append(assistant("Waiting for child results"));
-  append({ ...row("system"), subtype: "turn_duration", durationMs: 432000, pendingBackgroundAgentCount: children });
+  append({ ...row("system"), subtype: "turn_duration", durationMs: 432000,
+    ...(options.omitPendingCount ? {} : { pendingBackgroundAgentCount: children }) });
   const notification = (i = 1, status = "completed") => ({
     ...row("user"), rowSource: "recorded", turnOrigin: "task_notification", promptSource: "system",
     origin: { kind: "task-notification", producer: "session-task", runId: "native-run" },
@@ -48,5 +58,5 @@ export function claudeAgentPhases(t: TestContext, children = 1) {
     append(assistant("Final research result"));
     append({ ...row("system"), subtype: "turn_duration", durationMs: 2054740 });
   };
-  return { observe: () => detectClaudeTranscriptCompletion(request, opts), append, notification, finish, root, conversation, submission };
+  return { observe: () => detectClaudeTranscriptCompletion(request, opts), append, notification, finish, root, conversation, submission, request, opts };
 }
