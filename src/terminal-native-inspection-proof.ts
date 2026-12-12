@@ -1,4 +1,5 @@
 import {
+  codexStatusPresentation,
   isCodexPaginatedReadCandidate
 } from "./codex-lifecycle-compatibility.js";
 import {
@@ -347,7 +348,8 @@ export function stripTerminalEscapeSequences(value: string): string {
 
 export function exactCodexReadyStyledComposerCapture(
   screen: string,
-  agentVersion?: string
+  agentVersion?: string,
+  comparison: "exact" | "status" = "exact"
 ): { digest: string } | undefined {
   if (isCodexPaginatedReadCandidate(agentVersion)) {
     const frame = captureCodexFullscreenComposerFrame(screen, agentVersion);
@@ -429,9 +431,12 @@ export function exactCodexReadyStyledComposerCapture(
   if (content.length > 0 && !content.every((entry) => entry.dim)) {
     return undefined;
   }
-  return {
-    digest: createHash("sha256").update(composerLine).digest("hex")
-  };
+  // Herdr can move the bold reset across the single separator after Escape.
+  // Compare only these two proved empty rows alike, never normalize draft text.
+  const line = comparison === "status" && codexStatusPresentation(agentVersion) === "tabbed_report" &&
+    composerLine === "\x1b[0m\x1b[1m›\x1b[0m \x1b[0m\x1b[2mAsk Codex to do anything\x1b[0m"
+    ? composerLine.replace("›\x1b[0m ", "› ") : composerLine;
+  return { digest: createHash("sha256").update(line).digest("hex") };
 }
 
 /**

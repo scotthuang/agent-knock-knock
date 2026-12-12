@@ -1,3 +1,4 @@
+import { codexCenteredFullAccessVisible } from "./codex-permission-surface.js";
 import { createHash } from "node:crypto";
 import { isCodexPaginatedReadCandidate } from "./codex-lifecycle-compatibility.js";
 
@@ -46,7 +47,7 @@ export function captureCodexFullscreenComposerFrame(
   version: string | undefined,
   allowMultilineDraft = false
 ): CodexFullscreenComposerFrame | undefined {
-  if (!isCodexPaginatedReadCandidate(version)) return undefined;
+  if (!isCodexPaginatedReadCandidate(version) || codexCenteredFullAccessVisible(screen)) return undefined;
   const styledLines = screen.replace(/\r\n?/gu, "\n").split("\n");
   while (styledLines.length && !plain(styledLines.at(-1)!).trim()) {
     styledLines.pop();

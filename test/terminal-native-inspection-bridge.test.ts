@@ -10,6 +10,8 @@ import {
   planClaudeNativeInspection,
   probeClaudeNativeInspection
 } from "../src/claude-terminal-agent-adapter.js";
+import { codex1621PermissionConfirmation } from "./fixtures/codex-permission-confirmation-01621.js";
+import { codexBlockingModalVisible, terminalUserExplicitInputOwnerBlocked } from "../src/terminal-composer-classifier.js";
 import { createCodexTerminalAgentAdapter } from
   "../src/codex-terminal-agent-adapter.js";
 import {
@@ -134,15 +136,17 @@ for (const version of ["0.158.0", "0.159.0", "0.159.2"]) {
 }
 
 async function codexFullscreenFixture(popup = CODEX_FULLSCREEN_STATUS_POPUP, finalStyledPopup = popup,
-  initialScreen = CODEX_FULLSCREEN_IDLE) {
+  initialScreen = CODEX_FULLSCREEN_IDLE, report?: readonly string[]) {
   const adapter = createCodexTerminalAgentAdapter();
   const events: Event[] = [];
   class Provider extends StaticTerminalControlProvider {
     screen = initialScreen;
+    tab = -1;
     constructor() { super({ panes: [{ ...PANE, currentCommand: "codex", columns: 120 }] }); }
     override async capture(_terminal: TerminalEndpointRef, options: {
       scrollbackLines?: number; preserveEscapes?: boolean;
     } = {}): Promise<string> {
+      if (this.tab >= 0) return report?.[this.tab] ?? initialScreen;
       return options.preserveEscapes && this.screen !== initialScreen
         ? finalStyledPopup : this.screen;
     }
@@ -151,6 +155,7 @@ async function codexFullscreenFixture(popup = CODEX_FULLSCREEN_STATUS_POPUP, fin
     }
     override async sendKeys(_terminal: TerminalEndpointRef, keys: readonly string[]): Promise<void> {
       events.push(`keys:${keys.join(",")}`);
+      if (report) this.tab++;
     }
   }
   const provider = new Provider();
@@ -192,6 +197,80 @@ for (const version of ["0.158.0", "0.159.0", "0.159.2", "0.159.3", "0.160.0", "1
     assert.deepEqual(clipped.events, ["text:/status"]);
   });
 }
+
+test("0.177.3 Full Access confirmation owns input even above a ready composer", async () => {
+  const version = "0.177.3";
+  const runtime = { pid: 901, agentVersion: version };
+  const adapter = createCodexTerminalAgentAdapter();
+  const rule = "─".repeat(200);
+  const ready = [rule, "\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m", rule,
+    "  GPT-6.1-Sol low · /repo · Enable full access?"].join("\n");
+  assert.ok(exactCodexReadyStyledComposerCapture(ready, version));
+  for (const selected of [0, 1] as const) {
+    const dialog = codex1621PermissionConfirmation(selected).split("\n").slice(1, -4).join("\n");
+    const centered = dialog.replaceAll("Previous public update    ", " ".repeat(64)).replaceAll(" retained text", "");
+    for (const panel of [dialog, centered, stripTerminalEscapeSequences(centered)]) {
+      const screen = [panel, "", ready].join("\n");
+      const inspected = adapter.inspectScreen({ screen, runtime });
+      assert.equal(inspected.activity.state, "awaiting_approval");
+      assert.equal(inspected.approval.promptKind, "full_access_confirmation");
+      assert.ok(inspected.approval.blocked && !inspected.approval.approvable);
+      assert.ok(codexBlockingModalVisible(screen));
+      assert.ok(terminalUserExplicitInputOwnerBlocked(screen));
+      assert.equal(exactCodexReadyStyledComposerCapture(screen, version), undefined);
+      const f = await codexFullscreenFixture(undefined, undefined, screen);
+      await assert.rejects(f.service.submitCodexStatusProbe(f.control, version, { runtime }));
+      assert.deepEqual(f.events, []);
+    }
+  }
+  const history = "  Enable full access?\n  Earlier transcript\n  enter select · esc back\n" + ready;
+  assert.equal(terminalUserExplicitInputOwnerBlocked(history), false);
+  assert.ok(exactCodexReadyStyledComposerCapture(history, version));
+});
+
+test("Codex tabbed /status resolves the running version and original thread before restoring the composer", async () => {
+  const id = "22222222-2222-4222-8222-222222222222";
+  const labels = ["Overview", "Configuration", "Session"];
+  const report = (version: string) => labels.map((_, tab) => [
+    `  >_ Session status                                  v${version}`, "",
+    labels.map((name, i) => `\x1b[${tab === i ? "1;4" : "2"}m ${name} \x1b[0m`).join(" "),
+    "", tab === 1 ? "  Model:     GPT-6.3-Astra (reasoning low)\n  Directory: /repo\n  Permissions: Read Only"
+      : tab === 2 ? `  Session:   ${id}` : "",
+    "  ←/→ tabs · ↑/↓/j/k select · c copy all · esc close"
+  ].join("\n"));
+  const frame = (text: string) => text.split("\n").slice(2).join("\n").replace("GPT-6-Astra high", "GPT-6.3-Astra low");
+  const popup = frame(CODEX_FULLSCREEN_STATUS_POPUP);
+  for (const version of ["0.175.0", "0.177.3", "0.177.4"]) {
+    const runtime = { pid: 901, agentVersion: version };
+    const f = await codexFullscreenFixture(popup, popup, frame(CODEX_FULLSCREEN_IDLE), report(version));
+    const proof = await f.service.submitCodexStatusProbe(f.control, version, { runtime });
+    assert.equal(proof.tabbedStatus?.nativeThreadId, id);
+    assert.equal(proof.tabbedStatus?.observedAgentVersion, version);
+    assert.deepEqual(f.events, ["text:/status", "keys:C-m", "keys:Right", "keys:Right", "keys:Escape"]);
+    if (version === "0.177.3") {
+      const before = frame(CODEX_FULLSCREEN_IDLE).replace("\x1b[1m›\x1b[0m ", "\x1b[0m\x1b[1m›\x1b[0m \x1b[0m");
+      const after = before.replace("›\x1b[0m ", "› ");
+      assert.notEqual(exactCodexReadyStyledComposerCapture(before, version)?.digest,
+        exactCodexReadyStyledComposerCapture(after, version)?.digest);
+      for (const [start, end] of [[before, after], [after, before]] as const) {
+        const redraw = await codexFullscreenFixture(popup, popup, start, [...report(version), end]);
+        const recovered = await redraw.service.submitCodexStatusProbe(redraw.control, version, { runtime });
+        assert.equal(recovered.tabbedStatus?.nativeThreadId, id);
+        assert.deepEqual(redraw.events, f.events);
+      }
+      for (const changed of [after.replace("\x1b[2m", ""), after.replace("Ask Codex to do anything", "draft"),
+        after.replace("› ", "›  ")]) {
+        const interrupted = await codexFullscreenFixture(popup, popup, before, [...report(version), changed]);
+        await assert.rejects(interrupted.service.submitCodexStatusProbe(interrupted.control, version, { runtime }),
+          /did not restore the original empty composer/u);
+        assert.deepEqual(interrupted.events, f.events);
+      }
+    }
+    const stale = await codexFullscreenFixture(popup, popup, frame(CODEX_FULLSCREEN_IDLE), report("0.176.0"));
+    await assert.rejects(stale.service.submitCodexStatusProbe(stale.control, version, { runtime }));
+    assert.deepEqual(stale.events, ["text:/status", "keys:C-m"]);
+  }
+});
 
 test("unverified Codex status candidates keep initial UI, exact runtime, and selected-popup gates", async () => {
   const contextual = CODEX_FULLSCREEN_IDLE.replace("• Working (2s • esc to interrupt)\n\n", "")

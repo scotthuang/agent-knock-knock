@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.16.31 / Pi 0.1.0-poc.39 / DeepSeek Harness 0.1.0-rc.45 — 2026-12-12
+
+- AKK can identify the foreground thread on Codex CLI 0.177.3 in tmux and Herdr. It reads the Session tab of `/status` and checks that the original empty input returns. Later 0.x versions can try the same read when the live report matches, without gaining permission to answer native prompts based on version alone.
+- Full Access confirmation now blocks ordinary terminal input and status keystrokes even when an empty input box remains visible below the dialog. AKK does not offer that prompt as a command approval.
+- Updated the Codex CLI profiles for model and permission controls, native questions and exact task Watches. [Compatibility checks and limits](docs/codex-0.177.3-compatibility.md)
+- Pi `0.1.0-poc.39` and DeepSeek Harness `0.1.0-rc.45` pin core `0.16.31` on npm `next`.
+
 ## 0.16.30 / Pi 0.1.0-poc.38 / DeepSeek Harness 0.1.0-rc.44 — 2026-12-09
 
 - Managed Send can confirm a multiline Claude Code 2.1.331 input when Claude stores the pasted text in its local cache. AKK verifies the full cached text against the request so the original turn can deliver its final reply.

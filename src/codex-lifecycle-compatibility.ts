@@ -1,3 +1,10 @@
+const PAGINATED_VERSIONS = [
+  "0.158.0", "0.159.0", "0.159.2", "0.159.3", "0.160.0",
+  "0.162.1", "0.164.0", "0.165.0", "0.166.0", "0.167.0",
+  "0.169.0", "0.170.0", "0.171.0", "0.173.0", "0.175.0",
+  "0.177.3"
+] as const;
+
 const CODEX_LIFECYCLE_PROFILES: Readonly<Record<string, string>> = Object.freeze({
   "0.146.0": "codex-tui-0.146.0",
   "0.146.1": "codex-tui-0.146.1",
@@ -10,30 +17,23 @@ const CODEX_LIFECYCLE_PROFILES: Readonly<Record<string, string>> = Object.freeze
   "0.153.4": "codex-tui-0.153.4",
   "0.154.0": "codex-tui-0.154.0",
   "0.155.1": "codex-tui-0.155.1",
-  "0.158.0": "codex-tui-0.158.0",
-  "0.159.0": "codex-tui-0.159.0",
-  "0.159.2": "codex-tui-0.159.2",
-  "0.159.3": "codex-tui-0.159.3",
-  "0.160.0": "codex-tui-0.160.0",
-  "0.162.1": "codex-tui-0.162.1",
-  "0.164.0": "codex-tui-0.164.0",
-  "0.165.0": "codex-tui-0.165.0",
-  "0.166.0": "codex-tui-0.166.0",
-  "0.167.0": "codex-tui-0.167.0",
-  "0.169.0": "codex-tui-0.169.0",
-  "0.170.0": "codex-tui-0.170.0",
-  "0.171.0": "codex-tui-0.171.0",
-  "0.173.0": "codex-tui-0.173.0",
-  "0.175.0": "codex-tui-0.175.0"
+  ...Object.fromEntries(PAGINATED_VERSIONS.map(version => [version, `codex-tui-${version}`]))
 });
 
-export type CodexPaginatedVersion = "0.158.0" | "0.159.0" | "0.159.2" | "0.159.3" | "0.160.0" | "0.162.1" | "0.164.0" | "0.165.0" | "0.166.0" | "0.167.0" | "0.169.0" | "0.170.0" | "0.171.0" | "0.173.0" | "0.175.0";
+export type CodexPaginatedVersion = typeof PAGINATED_VERSIONS[number];
 export type CodexPaginatedBackendVersion = CodexPaginatedVersion;
 
 /** Versions whose paginated history and physical TUI binding are verified together. */
 export function isCodexPaginatedVersion(value: unknown): value is CodexPaginatedVersion {
-  return value === "0.158.0" || value === "0.159.0" || value === "0.159.2" ||
-    value === "0.159.3" || value === "0.160.0" || value === "0.162.1" || value === "0.164.0" || value === "0.165.0" || value === "0.166.0" || value === "0.167.0" || value === "0.169.0" || value === "0.170.0" || value === "0.171.0" || value === "0.173.0" || value === "0.175.0";
+  return typeof value === "string" && (PAGINATED_VERSIONS as readonly string[]).includes(value);
+}
+
+/** Planning and execution must agree before navigating a tabbed /status report. */
+export function codexStatusPresentation(version: string | undefined): "tabbed_report" | "inline" {
+  // Newer 0.x releases can attempt the same read. The styled report must
+  // still prove its own running version and active tab before each key.
+  return isCodexPaginatedReadCandidate(version) && version.startsWith("0.") &&
+    Number(version.split(".")[1]) >= 175 ? "tabbed_report" : "inline";
 }
 
 /**

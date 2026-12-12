@@ -666,7 +666,7 @@ export class TerminalNativeInspectionBridge<TStatus> {
     const plainScreen = stripTerminalEscapeSequences(styledScreen);
     const inspection = adapter.inspectScreen({ screen: plainScreen, runtime });
     assertNativeInspectionComposerSafe(inspection, adapter.displayName, allowWorkingCodexStatus);
-    const composer = exactCodexReadyStyledComposerCapture(styledScreen, runtime?.agentVersion);
+    const composer = exactCodexReadyStyledComposerCapture(styledScreen, runtime?.agentVersion, "status");
     if (!composer) {
       throw new NativeInspectionDiagnosticError(
         "composer_not_ready",

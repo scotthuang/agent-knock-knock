@@ -1,6 +1,6 @@
 import { claudeUserExplicitReadiness } from "./claude-user-explicit-input-proof.js";
 import { isCodexPaginatedReadCandidate } from "./codex-lifecycle-compatibility.js";
-import { observeCodexPermissionSurface } from "./codex-permission-surface.js";
+import { codexCenteredFullAccessVisible, observeCodexPermissionSurface } from "./codex-permission-surface.js";
 import { codexClippedAsyncOptionNotice } from "./codex-async-question-adapter.js";
 import { codexFolderTrustPromptVisible } from "./codex-folder-trust-surface.js";
 import { createHash } from "node:crypto";
@@ -158,6 +158,7 @@ function codexBlockingModalVisible(screen: string): boolean {
 
 /** Permission selectors own input; recognizing them never grants approval keys. */
 function codexPermissionInputOwnerVisible(screen: string): boolean {
+  if (codexCenteredFullAccessVisible(screen)) return true;
   const observed = observeCodexPermissionSurface(screen);
   if (observed.state === "picker" || observed.state === "full_access_confirmation") {
     return true;

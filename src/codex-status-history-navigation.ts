@@ -325,7 +325,7 @@ export async function readCodexTabbedStatus(ports: {
   let restored = 0;
   for (let attempt = 0; attempt < 20 && restored < 2; attempt++) {
     const screen = await ports.capture();
-    restored = exactCodexReadyStyledComposerCapture(screen, ports.version)?.digest === ports.composerDigest ? restored + 1 : 0;
+    restored = exactCodexReadyStyledComposerCapture(screen, ports.version, "status")?.digest === ports.composerDigest ? restored + 1 : 0;
     if (restored < 2) await ports.sleep(50);
   }
   if (restored < 2) throw new Error("Codex /status Escape did not restore the original empty composer; no further keys sent");

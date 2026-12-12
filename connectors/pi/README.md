@@ -12,11 +12,11 @@ socket.
 
 ## Status and compatibility
 
-For Claude Code 2.1.331, AKK can verify managed multiline inputs saved in Claude’s paste cache and deliver the main agent’s final reply after its asynchronous agents complete. It also follows accepted tasks into background jobs without a private timeline. See [Claude Code control](https://github.com/scotthuang/agent-knock-knock/blob/v0.16.30/docs/claude-cli-direct.md).
+For Claude Code 2.1.331, AKK can verify managed multiline inputs saved in Claude’s paste cache and deliver the main agent’s final reply after its asynchronous agents complete. It also follows accepted tasks into background jobs without a private timeline. See [Claude Code control](https://github.com/scotthuang/agent-knock-knock/blob/v0.16.31/docs/claude-cli-direct.md).
 
 The connector also includes [managed Claude result-delivery fixes](../../docs/managed-task-result-delivery.md): exact-PID observation, verified foreground completion despite returned background shell work, and durable diagnostics/recovery. Accepted Claude terminal tasks keep observing past configured timeout thresholds; foreground completion does not prove a background build succeeded. Pi does not gain a durable idempotent-delivery guarantee merely from this core update.
 
-Connector **0.1.0-poc.38** pins AKK **0.16.30**, including Codex CLI 0.175.0 direct
+Connector **0.1.0-poc.39** pins AKK **0.16.31**, including Codex CLI 0.177.3 direct
 connections, Codex Desktop, Recovery and compact List v5. On a verified local Desktop thread,
 Send appends to the native queue even while an earlier turn is running. The
 Watch follows the submitted message ID to its execution turn. Explicit Status
@@ -54,7 +54,7 @@ The current compatibility contract is intentionally exact:
   supported older runtime, installed from the official
   `@earendil-works/pi-coding-agent` package.
 - Node.js `22.19.0` or newer.
-- AKK `0.16.30`, pinned by this connector's package and lockfile. A different
+- AKK `0.16.31`, pinned by this connector's package and lockfile. A different
   version at the repository root is not substituted automatically. Before core
   publication, test its candidate tarball in isolation under the
   [coordinated release policy](../../CONTRIBUTING.md#coordinated-package-releases).
@@ -106,8 +106,8 @@ pi list
 ```
 
 Using `next` follows compatible Pi connector prereleases. To pin this exact
-core `0.16.30` connector, install
-`npm:@scotthuang/agent-knock-knock-pi@0.1.0-poc.38`; exact versions are pinned
+core `0.16.31` connector, install
+`npm:@scotthuang/agent-knock-knock-pi@0.1.0-poc.39`; exact versions are pinned
 and are not advanced by Pi's bulk update command.
 
 ### 4. Start Pi
@@ -472,7 +472,7 @@ Harness independently; it does not require their package versions to match.
 Publishing Pi additionally requires explicit version confirmation:
 
 ```sh
-npm run release:check -- --publish --confirm-version 0.1.0-poc.38
+npm run release:check -- --publish --confirm-version 0.1.0-poc.39
 ```
 
 Prereleases use npm tag `next`; stable versions use `latest`. Tags and GitHub
@@ -642,8 +642,8 @@ or external-channel delivery run.
 
 These are POC acceptance results, not a promise of compatibility with every
 future Pi, Codex, Claude Code, tmux, or Herdr release. Version
-`0.1.0-poc.38` is an npm prerelease distributed through the `next` dist-tag;
-its publication is coordinated with core `0.16.30` and the DSH connector.
+`0.1.0-poc.39` is an npm prerelease distributed through the `next` dist-tag;
+its publication is coordinated with core `0.16.31` and the DSH connector.
 ClawHub publication remains a separate channel.
 
 ## Deliberate POC limits

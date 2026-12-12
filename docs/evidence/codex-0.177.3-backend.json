@@ -1,0 +1,142 @@
+{
+  "schema": "akk-codex-compatibility-evidence/v1",
+  "recorded_on": "2026-12-12",
+  "platform": "macOS arm64",
+  "setup": "Installed Codex TUI and app-server binaries on isolated homes, Unix sockets and tmux servers. Each pair used a separate workspace and AKK store. A deterministic loopback Responses API fixture supplied model text and tool requests.",
+  "protocol": {
+    "command": "codex app-server generate-ts --experimental --out <isolated-directory>",
+    "comparison": {
+      "from": "0.175.0",
+      "to": "0.177.3",
+      "old_files": 983,
+      "new_files": 998,
+      "common_files_changed": 16,
+      "added": 15,
+      "removed": 0
+    },
+    "byte_identical_binding_files": [
+      "CommandExecutionRequestApprovalParams",
+      "CommandExecutionRequestApprovalResponse",
+      "FileChangeRequestApprovalParams",
+      "FileChangeRequestApprovalResponse",
+      "ToolRequestUserInputParams",
+      "ToolRequestUserInputResponse",
+      "ThreadLoadedListParams",
+      "ThreadLoadedListResponse",
+      "ThreadItemsListParams",
+      "ThreadItemsListResponse",
+      "TurnStartParams",
+      "TurnStartResponse",
+      "AgentMessageDisplay",
+      "ThreadSettingsUpdateParams"
+    ],
+    "changes": [
+      "thread/turns/list returns ThreadTurnsListTurn entries with a nullable metadata page. This page has its own cursor. AKK follows the turn cursor and reads exact items via thread/items/list.",
+      "Turn and ThreadTurnsListTurn now include nullable clientTurnId. Keep using native turn.id for task selection and userMessage.clientId for message correlation.",
+      "ThreadStartParams, ThreadResumeParams and ThreadForkParams add an optional useSearchMcp setting. Leaving it unset preserves current routing."
+    ]
+  },
+  "native_runtime": {
+    "version_pair": [
+      "0.177.3",
+      "0.177.3"
+    ],
+    "native_list_exact_loaded_thread": true,
+    "initial_history_materialized": false,
+    "first_send": {
+      "transport": "codex_backend",
+      "submission": "verified",
+      "acceptance": "proven",
+      "active_public_progress_exact_turn": true,
+      "task": "completed",
+      "fixed_reply_matched": true,
+      "same_request_watch_and_turn_reused": true,
+      "native_turns_after_repeat": 1,
+      "local_settled_receipts": 1
+    },
+    "command_approval": {
+      "decision": "approve once",
+      "pending_before_write": true,
+      "fixture_writes_after_repeat": 1,
+      "native_response_attempts": 1
+    },
+    "question": {
+      "native_plan_turn_setup": true,
+      "akk_watch_reported_typed_question": true,
+      "single_choice_answer": "Alpha",
+      "final_contains_selection": true,
+      "native_response_attempts_after_repeat": 1
+    },
+    "permissions": {
+      "scope": "test thread",
+      "verified": [
+        "default",
+        "read-only"
+      ],
+      "restored": "read-only"
+    },
+    "after_three_native_turns": {
+      "originalTaskWatches": 3,
+      "distinctNativeTurns": 3,
+      "exactTerminalOutcomes": 3,
+      "distinctLocalSettledReceipts": 3,
+      "noExternalDelivery": true
+    },
+    "turn_metadata": {
+      "turns_read": 3,
+      "clientTurnId_null": 3,
+      "userMessage_clientId_present": 3,
+      "full_view_metadata_null": 3,
+      "summary_metadata_null": 2,
+      "summary_metadata_empty_page": 1
+    },
+    "older_pair": {
+      "version_pair": [
+        "0.175.0",
+        "0.175.0"
+      ],
+      "native_list_exact_loaded_thread": true,
+      "initial_history_materialized": false,
+      "first_send": {
+        "transport": "codex_backend",
+        "submission": "verified",
+        "acceptance": "proven",
+        "active_public_progress_exact_turn": true,
+        "task": "completed",
+        "fixed_reply_matched": true,
+        "same_request_watch_and_turn_reused": true,
+        "native_turns_after_repeat": 1,
+        "local_settled_receipts": 1
+      }
+    }
+  },
+  "fixture_regression": [
+    "test/codex-native-client.test.ts models an unrelated completed turn whose clientTurnId matches the requested native turn ID. The target is still in progress on a later page. The turn cursor and metadata cursor differ.",
+    "test/codex-paginated-watch.test.ts checks physical Watch answer authority on 0.177.3, including backend drift and mixed versions with 0.175.0."
+  ],
+  "limits": [
+    "No hosted model, production account, Gateway, detached worker or external messaging channel. The local callback receiver acknowledged in-process Watch reconciliation.",
+    "The native question used a Plan-mode turn set up through the app-server. AKK then attached the exact Watch and answered through its typed interaction command.",
+    "Async questions, file approval, mixed-version live writes and Desktop were outside this backend check. Non-null clientTurnId collisions and populated metadata pages were simulated."
+  ],
+  "receipt_sha256": {
+    "schema-diff.json": "cecbd3d5ec56f4f5b06afd3cac43c0f8e9878dc7f8c0d6b41cfa6bc25fc6b4e0",
+    "candidate/primary/summary.json": "b079e1d275c203baed1b978fb5dfc830ca9c0e7993fa3346fffbb1a0f80bb09a",
+    "candidate/primary/first-send.json": "6955ee0e6495fc7852b5b4d597a34f8bdd38e9e7363a0298377da8dcdb462f93",
+    "candidate/primary/first-status.json": "fa0982c2e7bfbbf9cb023a027c87d8193c45d296b03d50c5368035a6f97f4b86",
+    "candidate/primary/before.json": "6165a2541989eead735ca12f35de7e67efd3d120764f791bccea115c611a213f",
+    "candidate/primary/list-status.json": "eb72ca5753ed2aeeab78faa252fb7628ba37df8ef214ecbdc69dd268932ddf2b",
+    "candidate/primary/progress-receipt.json": "01409e5a0a2974973cbb41d1caaf932d41dd25a83ab15f5d6a34a96a543818d3",
+    "legacy-175/primary/summary.json": "0f4f177dae4767bc47ffe6b67b105f339649cd4947f2a8d7042be14373e0ea6a",
+    "legacy-175/primary/first-send.json": "6bc4dc56fbf89267a845dd81e2e0dbf9625b7b501b732f49170eb2d29cc7c662",
+    "legacy-175/primary/first-status.json": "3a6ce61080616b97c6aad87c2cde37c73feb3074931407f725fe0375d85f34d7",
+    "legacy-175/primary/before.json": "380e7b419fe489cde6ceff59887216f662af2e4297f026cdb3ff3e1c494f6ead",
+    "legacy-175/primary/list-status.json": "eb72ca5753ed2aeeab78faa252fb7628ba37df8ef214ecbdc69dd268932ddf2b",
+    "legacy-175/primary/progress-receipt.json": "89ad44b93f28e45a81cea5671adc5857c0ded06c0933a365365ce07849a6b73b",
+    "candidate/primary/approval-result.json": "4ca9c5360866e9927ef921d5b0276df3ff3b673fe91bf090d8f9d214561977ad",
+    "candidate/primary/question-result.json": "c5521776d1b3cb666e4a8795561530c80634547616b57e7b5b44754686d699df",
+    "candidate/primary/permissions-result.json": "7820d1ff5a05a97b76d67f63846e473f29da81b92d6d1ab27edef4efd427f0de",
+    "candidate/primary/retained.json": "a733ae8b55879b6e38b8f2572a9d226d34fd6c5ac2ccb5bb730a0e2164726395",
+    "candidate/primary/schema-extra.json": "a9919f3fbec099f9f31910511ea7e5d86524d074b0fc11a98af0aa9d2aafe4fc"
+  }
+}

@@ -1,0 +1,141 @@
+{
+  "schema": "akk-codex-compatibility-evidence/v1",
+  "recorded_on": "2026-12-12",
+  "codex": "0.177.3",
+  "platform": "macOS arm64",
+  "isolation": "Dedicated home, native app-server and terminal processes, deterministic loopback Responses provider",
+  "baseline": {
+    "source": "0.16.30 on 8851ac4",
+    "native_inspect": "Enter dispatched once, exact status unproven on both terminal hosts"
+  },
+  "terminal_hosts": [
+    {
+      "host": "tmux",
+      "host_version": "3.8",
+      "exact_native_inspection_matches_backend_thread": true,
+      "native_status_enter_count": 1,
+      "restored_idle": true,
+      "fallback": {
+        "backend_discovery": "deliberately empty for this call",
+        "transport": "terminal",
+        "task_text_writes": 1,
+        "submit_enters": 1,
+        "receipt": "enter_dispatched",
+        "callback_expected": false,
+        "independent_native_readback": {
+          "new_turns": 1,
+          "status": "completed",
+          "expected_reply": true
+        }
+      }
+    },
+    {
+      "host": "herdr",
+      "host_version": "0.9.5",
+      "exact_native_inspection_matches_backend_thread": true,
+      "native_status_enter_count": 1,
+      "restored_idle": true,
+      "fallback": {
+        "backend_discovery": "deliberately empty for this call",
+        "transport": "terminal",
+        "task_text_writes": 1,
+        "submit_enters": 1,
+        "receipt": "enter_dispatched",
+        "callback_expected": false,
+        "independent_native_readback": {
+          "new_turns": 1,
+          "status": "completed",
+          "expected_reply": true
+        }
+      }
+    }
+  ],
+  "same_workspace_distinct_threads": true,
+  "composer_replay_on_real_terminal_captures": [
+    {
+      "width": 200,
+      "model": "gpt-6.1-sol",
+      "typedLiteralPlaceholder": false,
+      "state": "exact_empty",
+      "ready": true
+    },
+    {
+      "width": 80,
+      "model": "gpt-6.3-astra",
+      "typedLiteralPlaceholder": false,
+      "state": "exact_empty",
+      "ready": true
+    },
+    {
+      "width": 80,
+      "model": "gpt-6.3-astra",
+      "typedLiteralPlaceholder": true,
+      "state": "exact_draft",
+      "ready": false
+    }
+  ],
+  "untrusted_folder": {
+    "surface": "folder_trust",
+    "activity": "awaiting_approval",
+    "approvalBlocked": true,
+    "approvable": false,
+    "ready": false,
+    "input_attempts": 0
+  },
+  "model_controls": {
+    "model": "gpt-6.3-astra",
+    "visible_rows": 8,
+    "verified_efforts": [
+      "low",
+      "medium",
+      "low"
+    ]
+  },
+  "permission_controls": {
+    "options": [
+      "ask_for_approval",
+      "approve_for_me",
+      "full_access",
+      "read_only"
+    ],
+    "centered_prompt_detected": true,
+    "action": "Escape on the native Full Access confirmation",
+    "effective_after_cancel": "Read Only (Ask for approval)",
+    "explicit_send_replay": {
+      "scope": "Captured live confirmation, isolated terminal provider, all writes stubbed",
+      "clear_attempts_before_fix": 1,
+      "input_attempts_after_fix": 0,
+      "automated_composer_ready_after_fix": false,
+      "activity_after_fix": "awaiting_approval",
+      "approvable": false
+    },
+    "live_tmux_list_during_full_access_confirmation": {
+      "activity": "awaiting_approval",
+      "blocked": true,
+      "approvable": false,
+      "prompt_kind": "full_access_confirmation",
+      "send": false,
+      "approve": false,
+      "nativeInspect": false
+    }
+  },
+  "herdr_status_restoration": {
+    "capture": "Herdr 0.9.5 rendered the separator after the prompt marker with different bold styling following Escape. The dim placeholder and empty input remained unchanged.",
+    "before_normalization": "Fresh thread inspection stopped after Escape without submitting a task.",
+    "same_frames_replay": {
+      "keys": [
+        "Right",
+        "Right",
+        "Escape"
+      ],
+      "result": "exact Session UUID observed"
+    },
+    "fresh_isolated_thread_after_fix": {
+      "styling_change_reproduced": true,
+      "exact_status_verified": true,
+      "one_task_text_write": true,
+      "new_completed_turns": 1,
+      "expected_reply": true
+    }
+  }
+}

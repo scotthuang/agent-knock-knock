@@ -26,7 +26,8 @@ export const CODEX_ASYNC_QUESTION_PROFILES: Readonly<Record<string, string>> =
     "0.170.0": "codex/0.170.0/request-user-input-async-v6",
     "0.171.0": "codex/0.171.0/request-user-input-async-v6",
     "0.173.0": "codex/0.173.0/request-user-input-async-v7",
-    "0.175.0": "codex/0.175.0/request-user-input-async-v7"
+    "0.175.0": "codex/0.175.0/request-user-input-async-v7",
+    "0.177.3": "codex/0.177.3/request-user-input-async-v7"
   });
 
 export const CODEX_ASYNC_QUESTION_LIMITS = Object.freeze({
@@ -1258,7 +1259,8 @@ function hasUnprovenOptionRendering(evidence: readonly NormalizedEvidence[], pro
     CODEX_ASYNC_QUESTION_PROFILES["0.170.0"],
     CODEX_ASYNC_QUESTION_PROFILES["0.171.0"],
     CODEX_ASYNC_QUESTION_PROFILES["0.173.0"],
-    CODEX_ASYNC_QUESTION_PROFILES["0.175.0"]
+    CODEX_ASYNC_QUESTION_PROFILES["0.175.0"],
+    CODEX_ASYNC_QUESTION_PROFILES["0.177.3"]
   ].includes(profile) &&
     evidence.some((source) => source.questions.some((question) =>
       question.modelOptions.some((label) => asyncQuestionRenderedTitle(label, profile) === undefined)));
@@ -1279,7 +1281,8 @@ function isFullscreenProfile(profile: string): boolean {
     profile === CODEX_ASYNC_QUESTION_PROFILES["0.170.0"] ||
     profile === CODEX_ASYNC_QUESTION_PROFILES["0.171.0"] ||
     profile === CODEX_ASYNC_QUESTION_PROFILES["0.173.0"] ||
-    profile === CODEX_ASYNC_QUESTION_PROFILES["0.175.0"];
+    profile === CODEX_ASYNC_QUESTION_PROFILES["0.175.0"] ||
+    profile === CODEX_ASYNC_QUESTION_PROFILES["0.177.3"];
 }
 
 function usesMacSymbolKeyHints(profile: string): boolean {
@@ -1292,7 +1295,8 @@ function usesMacSymbolKeyHints(profile: string): boolean {
     profile === CODEX_ASYNC_QUESTION_PROFILES["0.170.0"] ||
     profile === CODEX_ASYNC_QUESTION_PROFILES["0.171.0"] ||
     profile === CODEX_ASYNC_QUESTION_PROFILES["0.173.0"] ||
-    profile === CODEX_ASYNC_QUESTION_PROFILES["0.175.0"];
+    profile === CODEX_ASYNC_QUESTION_PROFILES["0.175.0"] ||
+    profile === CODEX_ASYNC_QUESTION_PROFILES["0.177.3"];
 }
 
 function usesMarkdownQuestionTitles(profile: string): boolean {
@@ -1304,7 +1308,8 @@ function usesMarkdownQuestionTitles(profile: string): boolean {
     profile === CODEX_ASYNC_QUESTION_PROFILES["0.170.0"] ||
     profile === CODEX_ASYNC_QUESTION_PROFILES["0.171.0"] ||
     profile === CODEX_ASYNC_QUESTION_PROFILES["0.173.0"] ||
-    profile === CODEX_ASYNC_QUESTION_PROFILES["0.175.0"];
+    profile === CODEX_ASYNC_QUESTION_PROFILES["0.175.0"] ||
+    profile === CODEX_ASYNC_QUESTION_PROFILES["0.177.3"];
 }
 
 /** Reviewed 0.164–0.167 and 0.169–0.171 render titles as Markdown. Only single-line plain text whose
