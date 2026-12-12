@@ -30,7 +30,8 @@ export const CODEX_NATIVE_QUESTIONNAIRE_PROFILES: Readonly<
   "0.170.0": "codex/0.170.0/request-user-input-v5",
   "0.171.0": "codex/0.171.0/request-user-input-v5",
   "0.173.0": "codex/0.173.0/request-user-input-v5",
-  "0.175.0": "codex/0.175.0/request-user-input-v5"
+  "0.175.0": "codex/0.175.0/request-user-input-v5",
+  "0.177.3": "codex/0.177.3/request-user-input-v5"
 });
 
 export const NATIVE_QUESTIONNAIRE_PROFILES = Object.freeze({
@@ -1096,7 +1097,8 @@ function codexFreeTextFooterTips(header: CodexHeader, profile: string): readonly
     CODEX_NATIVE_QUESTIONNAIRE_PROFILES["0.170.0"],
     CODEX_NATIVE_QUESTIONNAIRE_PROFILES["0.171.0"],
     CODEX_NATIVE_QUESTIONNAIRE_PROFILES["0.173.0"],
-    CODEX_NATIVE_QUESTIONNAIRE_PROFILES["0.175.0"]].includes(profile)
+    CODEX_NATIVE_QUESTIONNAIRE_PROFILES["0.175.0"],
+    CODEX_NATIVE_QUESTIONNAIRE_PROFILES["0.177.3"]].includes(profile)
     ? "⌃p / ⌃n change question" : CODEX_FREE_TEXT_NAVIGATION_TIP;
   return [
     codexSubmitTip(header),
@@ -1122,7 +1124,8 @@ function codexHasCanonicalOther(options: readonly ParsedOptionRow[], profile: st
       "codex/0.170.0/request-user-input-v5",
       "codex/0.171.0/request-user-input-v5",
       "codex/0.173.0/request-user-input-v5",
-      "codex/0.175.0/request-user-input-v5"].includes(profile)
+      "codex/0.175.0/request-user-input-v5",
+      "codex/0.177.3/request-user-input-v5"].includes(profile)
       ? "Optionally, add details in notes (tab)"
       : CODEX_OTHER_OPTION_DESCRIPTION);
 }

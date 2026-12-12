@@ -28,6 +28,7 @@ export const TERMINAL_MODEL_CONTROL_PROFILE_IDS = Object.freeze({
   codex01710: "codex-model-control-0.171.0",
   codex01730: "codex-model-control-0.173.0",
   codex01750: "codex-model-control-0.175.0",
+  codex01773: "codex-model-control-0.177.3",
   claude: "claude-model-control-2.1.266",
   claude21285: "claude-model-control-2.1.285"
 } as const);
@@ -95,7 +96,8 @@ export const CODEX_MODEL_CONTROL_AGENT_VERSIONS = Object.freeze([
   "0.170.0",
   "0.171.0",
   "0.173.0",
-  "0.175.0"
+  "0.175.0",
+  "0.177.3"
 ] as const);
 export type CodexModelControlAgentVersion =
   typeof CODEX_MODEL_CONTROL_AGENT_VERSIONS[number];
@@ -210,7 +212,8 @@ const MODEL_CONTROL_PROFILES: readonly TerminalModelControlProfile[] =
       ["0.170.0", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01700],
       ["0.171.0", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01710],
       ["0.173.0", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01730],
-      ["0.175.0", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01750]
+      ["0.175.0", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01750],
+      ["0.177.3", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01773]
     ] as const).map(([agentVersion, behaviorProfile]) => Object.freeze({
       agent: "codex" as const,
       agentVersion,

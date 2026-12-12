@@ -1,4 +1,5 @@
 import {
+  codexStatusPresentation,
   isCodexPaginatedReadCandidate
 } from "./codex-lifecycle-compatibility.js";
 
@@ -67,6 +68,7 @@ export const CODEX_NATIVE_STATUS_POPUP_BY_PROFILE: Readonly<
   "codex-tui-0.171.0": CODEX_FULLSCREEN_STATUS_POPUP_ROWS,
   "codex-tui-0.173.0": CODEX_FULLSCREEN_STATUS_POPUP_ROWS,
   "codex-tui-0.175.0": CODEX_FULLSCREEN_STATUS_POPUP_ROWS,
+  "codex-tui-0.177.3": CODEX_FULLSCREEN_STATUS_POPUP_ROWS,
   "codex-tui-generic-v1": CODEX_CLASSIC_STATUS_POPUP_ROWS
 };
 
@@ -104,6 +106,7 @@ export const CODEX_NATIVE_STATUS_MIN_VIEWPORT_BY_PROFILE: Readonly<
   "codex-tui-0.171.0": 80,
   "codex-tui-0.173.0": 80,
   "codex-tui-0.175.0": 80,
+  "codex-tui-0.177.3": 80,
   "codex-tui-generic-v1": 80
 };
 
@@ -207,7 +210,7 @@ export function assertClosedStatusInspectionPlan(
     ? { minimumStableMs: CODEX_PASTE_ENTER_SETTLE_MS, maximumSettleMs: 2_000 }
     : CLAUDE_NATIVE_STATUS_SETTLE_BY_PROFILE[plan.behaviorProfile];
   const exactPresentation = codexProfile
-    ? plan.expectedResult.presentation === (codexFullscreenStatusVersion(plan) === "0.175.0" ? "tabbed_report" : "inline") &&
+    ? plan.expectedResult.presentation === codexStatusPresentation(codexFullscreenStatusVersion(plan)) &&
       plan.expectedResult.dismissal === undefined &&
       plan.composer.minimumStableMs === expectedSettle?.minimumStableMs &&
       plan.composer.maximumSettleMs === expectedSettle.maximumSettleMs

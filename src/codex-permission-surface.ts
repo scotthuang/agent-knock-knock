@@ -17,6 +17,10 @@ export type CodexPermissionSurface =
       readonly fingerprint: string }
   | { readonly state: "none" | "ambiguous"; readonly reason?: string };
 
+const CENTERED_CONFIRMATION_VERSIONS = new Set([
+  "0.162.1", "0.164.0", "0.165.0", "0.166.0", "0.167.0", "0.169.0",
+  "0.170.0", "0.171.0", "0.173.0", "0.175.0", "0.177.3"
+]);
 const PICKER_TITLE = "Update Model Permissions";
 const CONFIRM_TITLE = "Enable full access?";
 const FOOTER = "enter select · esc back";
@@ -43,13 +47,36 @@ interface ParsedRow { number: number; selected: boolean; text: string; line: Lin
 interface ParsedRows { rows: ParsedRow[]; preamble: string }
 const RESET: Style = { bold: false, dim: false, reverse: false };
 
+/**
+ * A confirmation can cover the transcript while the old composer stays visible.
+ * This check only denies unrelated input. It cannot authorize a permission change.
+ */
+export function codexCenteredFullAccessVisible(screen: string): boolean {
+  if (!screen.includes("full access")) return false;
+  const lines = screen.replace(/\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\))/gu, "")
+    .split(/\r?\n/u);
+  // Retained text below the overlay can repeat the title in the thread name.
+  return lines.some((line, start) => {
+    // A left-aligned inline menu above a later composer can be history.
+    // Use the same title inset as the native 72-column overlay reader.
+    if (line.indexOf(CONFIRM_TITLE) < 4) return false;
+    const rows = lines.slice(start + 1, start + 25);
+    const yes = rows.findIndex(row => row.includes("1. Yes, continue anyway"));
+    const cancel = rows.findIndex(row => row.includes("2. Cancel"));
+    return yes >= 0 && cancel > yes &&
+      (rows[yes]!.includes("› 1.") || rows[cancel]!.includes("› 2.")) &&
+      rows.slice(0, yes).some(row => row.includes("When Codex runs with full access")) &&
+      rows.slice(cancel + 1).some(row => row.includes(FOOTER));
+  });
+}
+
 /** Closed built-in picker grammar; supported versions live in terminal-permission-control. */
 export function observeCodexPermissionSurface(
   styledScreen: string, agentVersion?: string
 ): CodexPermissionSurface {
   const rawLines = styledScreen.replace(/\r\n?/gu, "\n").split("\n");
   const plainLines = rawLines.map((line) => line.replace(/\x1b\[[0-9;]*m/gu, ""));
-  if (agentVersion === "0.162.1" || agentVersion === "0.164.0" || agentVersion === "0.165.0" || agentVersion === "0.166.0" || agentVersion === "0.167.0" || agentVersion === "0.169.0" || agentVersion === "0.170.0" || agentVersion === "0.171.0" || agentVersion === "0.173.0" || agentVersion === "0.175.0") {
+  if (agentVersion && CENTERED_CONFIRMATION_VERSIONS.has(agentVersion)) {
     const centered = centeredConfirmation(rawLines, plainLines);
     if (centered) return centered;
   }

@@ -141,7 +141,8 @@ test("model-control registry is the canonical verified profile catalog", () => {
         ["0.170.0", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01700],
         ["0.171.0", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01710],
         ["0.173.0", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01730],
-        ["0.175.0", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01750]
+        ["0.175.0", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01750],
+        ["0.177.3", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01773]
       ] as const).map(([agentVersion, behaviorProfile]) => ({
         agent: "codex",
         agentVersion,

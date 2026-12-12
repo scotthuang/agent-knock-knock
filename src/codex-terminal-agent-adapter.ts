@@ -1,3 +1,4 @@
+import { codexCenteredFullAccessVisible } from "./codex-permission-surface.js";
 import { createHash } from "node:crypto";
 import { codexFolderTrustPromptVisible } from "./codex-folder-trust-surface.js";
 import { captureCodexFullscreenComposerFrame, CODEX_FULLSCREEN_MODEL_FOOTER } from
@@ -8,6 +9,7 @@ import {
   type ForkContextPackage
 } from "./codex-session-provider.js";
 import {
+  codexStatusPresentation,
   isCodexPaginatedReadCandidate,
   codexNativeInspectionCompatibilityProfile,
   codexRuntimeCompatibilityProfile,
@@ -262,7 +264,7 @@ export function planCodexNativeInspection(
     },
     expectedResult: {
       kind: "native_status",
-      presentation: capabilities.agentVersion === "0.175.0" ? "tabbed_report" : "inline"
+      presentation: codexStatusPresentation(capabilities.agentVersion)
     }
   };
 }
@@ -1055,12 +1057,19 @@ export function inspectCodexScreen(options: TerminalScreenInspectionOptions): Te
   };
 }
 
-export function detectCodexApprovalPrompt(screen: string, agentVersion?: string): CodexApprovalPromptDetection {
+function codexManualDecision(screen: string): CodexApprovalPromptDetection | undefined {
   if (codexFolderTrustPromptVisible(screen)) {
     return {
       approvable: false,
       reason: "Codex folder access requires a direct user decision in the original terminal; AKK cannot grant saved folder trust",
       promptKind: "folder_trust"
+    };
+  }
+  if (codexCenteredFullAccessVisible(screen)) {
+    return {
+      approvable: false,
+      reason: "Codex is confirming Full Access in the terminal",
+      promptKind: "full_access_confirmation"
     };
   }
   const userVerification = codexUserVerificationSurface(screen);
@@ -1073,6 +1082,11 @@ export function detectCodexApprovalPrompt(screen: string, agentVersion?: string)
       promptKind: "user_verification"
     };
   }
+}
+
+export function detectCodexApprovalPrompt(screen: string, agentVersion?: string): CodexApprovalPromptDetection {
+  const manual = codexManualDecision(screen);
+  if (manual) return manual;
   const prompt = codexApprovalPromptRegion(screen);
   if (!prompt.visible) {
     return {
@@ -1151,8 +1165,7 @@ export function detectCodexApprovalPrompt(screen: string, agentVersion?: string)
 }
 
 export function isCodexApprovalPromptVisible(screen: string): boolean {
-  return codexFolderTrustPromptVisible(screen) ||
-    codexUserVerificationSurface(screen) !== undefined ||
+  return codexManualDecision(screen) !== undefined ||
     codexApprovalPromptRegion(screen).visible;
 }
 

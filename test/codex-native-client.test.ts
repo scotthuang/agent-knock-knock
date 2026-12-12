@@ -111,6 +111,32 @@ test("exact native task lookup paginates turn and item history without substitut
   } finally { c.close(); }
 });
 
+test("0.177.3 turn metadata and caller IDs cannot select or complete another task", async () => {
+  const f = new Fixture();
+  f.serverVersion = "0.177.3";
+  f.handler = m => {
+    if (m.method === "thread/read") return { thread: thread("active", { cliVersion: f.serverVersion }) };
+    if (m.method === "thread/turns/list") return m.params.cursor
+      ? page([{ ...turn(TURN, "inProgress"), clientTurnId: null, metadata: null }])
+      : page([{ ...turn("newer"), clientTurnId: TURN, itemsView: "summary",
+          metadata: page([{ turnId: "newer", sourceItemId: "attachment", firstSeenOrdinal: 1,
+            record: { type: "attachment", path: "/private/fixture-only" } }], "metadata-cursor") }], "turn-cursor");
+    if (m.method === "thread/items/list") return m.params.turnId === TURN ? page([]) :
+      page([entry("newer", { id: "other-final", type: "agentMessage", phase: "final_answer", text: "Other result" })]);
+    throw new Error(`Unexpected ${m.method}`);
+  };
+  const c = await connect(f);
+  try {
+    const snapshot = await c.readSnapshot(THREAD, TURN);
+    assert.equal(snapshot.latestTurnId, "newer");
+    assert.equal(snapshot.selectedTurn?.id, TURN);
+    assert.equal(snapshot.selectedTurn?.status, "inProgress");
+    assert.deepEqual(snapshot.selectedTurn?.items, []);
+    assert.doesNotMatch(JSON.stringify(snapshot), /fixture-only/);
+    assert.deepEqual(f.sent.filter(m => m.method === "thread/turns/list").map(m => m.params.cursor), [undefined, "turn-cursor"]);
+  } finally { c.close(); }
+});
+
 test("native item reads preserve actual per-item timestamps without replacing missing timestamps", async () => {
   const f = new Fixture();
   f.handler = m => m.method === "thread/items/list" ? page([
