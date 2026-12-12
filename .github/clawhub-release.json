@@ -1,10 +1,10 @@
 {
   "name": "@scotthuang/agent-knock-knock",
-  "version": "0.16.30",
+  "version": "0.16.31",
   "repository": "scotthuang/agent-knock-knock",
-  "commit": "f989ab39b0a2bff9dd5c93c553f5b91657348ff9",
-  "asset": "scotthuang-agent-knock-knock-0.16.30.tgz",
-  "sha256": "5b81ef73d8d19712c84e8eb374c4bdb20342c045d00f6b1a4b818b06a246922c",
-  "bytes": 4128749,
-  "changelog": "Recovers Claude Code 2.1.331 cache-backed paste acceptance and the main answer after recorded asynchronous Agent completion."
+  "commit": "38ef24d5c9a137f065b3ead58cc09f0f8923475e",
+  "asset": "scotthuang-agent-knock-knock-0.16.31.tgz",
+  "sha256": "31e9297d533efd720744e5a684ec12e61e08f6514df2b903e2afdd473ec9d7cd",
+  "bytes": 4132468,
+  "changelog": "Adds Codex CLI 0.177.3 compatibility for AKK users on the shared backend and supported terminals."
 }
