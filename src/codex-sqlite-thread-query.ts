@@ -132,13 +132,6 @@ export async function runCodexSqliteThreadQuery(
   for (const command of parameterCommands) {
     args.push("-cmd", command);
   }
-  if (request.openMode === "query_only") {
-    // SQLite may materialize WAL/SHM bookkeeping on this mode=rw connection,
-    // while query_only forbids business SQL writes for the AKK session.
-    // Parameter initialization, when needed, only creates a TEMP table and
-    // must precede query_only because SQLite also applies it to TEMP writes.
-    args.push("-cmd", "PRAGMA query_only=ON");
-  }
   args.push(databaseArgument);
 
   return new Promise<CodexSqliteThreadQueryResult>((resolve, reject) => {
@@ -302,8 +295,12 @@ export async function runCodexSqliteThreadQuery(
       resolve(result);
     });
 
+    // Some sqlite3 shells exit after a SQL -cmd without consuming stdin.
+    // Bind TEMP parameters first, then enforce query_only on the same connection
+    // before BEGIN and every database read, including WAL materialization.
+    const guard = request.openMode === "query_only" ? "PRAGMA query_only=ON;\n" : "";
     child.stdin.write(
-      `BEGIN;\npragma table_info(threads);\n` +
+      guard + `BEGIN;\npragma table_info(threads);\n` +
       `select '${schemaControl}' as "${controlColumn}";\n`
     );
   });
