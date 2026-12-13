@@ -1,10 +1,10 @@
 {
   "name": "@scotthuang/agent-knock-knock",
-  "version": "0.16.31",
+  "version": "0.16.32",
   "repository": "scotthuang/agent-knock-knock",
-  "commit": "38ef24d5c9a137f065b3ead58cc09f0f8923475e",
-  "asset": "scotthuang-agent-knock-knock-0.16.31.tgz",
-  "sha256": "31e9297d533efd720744e5a684ec12e61e08f6514df2b903e2afdd473ec9d7cd",
-  "bytes": 4132468,
-  "changelog": "Adds Codex CLI 0.177.3 compatibility for AKK users on the shared backend and supported terminals."
+  "commit": "d1a68111348adc6b217b7e2baafb5fa9c1efa49d",
+  "asset": "scotthuang-agent-knock-knock-0.16.32.tgz",
+  "sha256": "d72e18c29c974db669a2be2ddf50f09461ca75240280e335177ec2ada69f7e57",
+  "bytes": 4135480,
+  "changelog": "Wait for the final Claude Code 2.1.331 report when a scheduled wakeup names a background Bash task."
 }
