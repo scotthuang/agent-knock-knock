@@ -796,7 +796,7 @@ function latestForegroundCompleted(
     sessionId, cwd, expectedRequestHash: hash, expectedPromptUuid: promptUuid,
     records: orderClaudePrewrittenAttachments(entries.map(entry => entry.record)),
     transcriptFileId: transcriptFileId(sessionId, `${opened.stat.dev}:${opened.stat.ino}`)
-  }, { allowClosedToolBatches: true }) !== undefined;
+  }, { allowClosedToolBatches: true, shellProbeRoot: promptUuid }) !== undefined;
 }
 
 /** Capture the latest exact, unfinished root prompt in a live Claude process. */
@@ -2362,7 +2362,8 @@ function matchingManagedPrompt(
 
 export function completionFromRecords(
   snapshot: Pick<ClaudeTranscriptTurnSnapshot, "records" | "sessionId" | "cwd" | "expectedRequestHash" | "expectedPromptText" | "expectedPromptUuid" | "transcriptFileId" | "managedPaste">,
-  options: { requireVerifiableCompletionSignal?: boolean; allowClosedToolBatches?: boolean; acceptedAgentRoot?: string; allowPendingAgentPhase?: boolean } = {}
+  options: { requireVerifiableCompletionSignal?: boolean; allowClosedToolBatches?: boolean;
+    shellProbeRoot?: string; acceptedAgentRoot?: string; allowPendingAgentPhase?: boolean } = {}
 ): TerminalCompletionEvidence | undefined {
   const {
     records,
@@ -2450,11 +2451,13 @@ export function completionFromRecords(
     return undefined;
   };
   const wakeups = claudeBashWaits(turnRecords);
-  const phaseEnd = options.acceptedAgentRoot === promptUuid &&
+  // A shell admission probe can prove the latest foreground ended. It cannot
+  // supply a managed acceptance receipt to a monitor or a hash-only reader.
+  const verifyPhases = options.acceptedAgentRoot === promptUuid ||
+    (wakeups.size > 0 && options.shellProbeRoot === promptUuid);
+  const phaseEnd = verifyPhases &&
     descendants.every(row => managedExecutionDirectoryMatches(row.cwd, snapshot.cwd))
     ? observeClaudeAgentPhase(prompt, turnRecords, descendants, isClaudeRootHumanPrompt, wakeups) : undefined;
-  // A missing receipt or an invalid phase must never re-enable the ordinary foreground Bash exemption.
-  if (!phaseEnd && wakeups.size) return absentOrUnverifiable();
   if (phaseEnd === "pending") return options.allowPendingAgentPhase ? undefined : absentOrUnverifiable();
   if (descendants.some((record) =>
     record.isSidechain === true ||
@@ -2477,6 +2480,11 @@ export function completionFromRecords(
     promptUuid,
     (record) => record.type === "system" && record.subtype === "turn_duration"
   );
+  // A linked wait cannot settle on a foreground duration. Preserve explicit
+  // API failures before the first duration on a verified managed request.
+  if (!phaseEnd && wakeups.size && (durations.length || options.acceptedAgentRoot !== promptUuid)) {
+    return absentOrUnverifiable();
+  }
   if (durations.length > 1) {
     throw new Error("Claude transcript turn contains multiple turn_duration records");
   }

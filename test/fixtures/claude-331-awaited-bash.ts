@@ -7,7 +7,7 @@ import { claudeMonitorIncident } from "../support/claude-monitor-incident.js";
 
 /** A real acceptance receipt over a synthetic 2.1.331 transcript, paused at the first duration. */
 export function claudeAwaitedBash(t: TestContext, count = 1, options: {
-  prompt?: string; noop?: boolean; skipWakeup?: boolean; agent?: boolean; skipInterim?: boolean;
+  prompt?: string; noop?: boolean; skipWakeup?: boolean; agent?: boolean; skipInterim?: boolean; reschedule?: boolean;
 } = {}) {
   const f = claudeMonitorIncident(t);
   f.write(false, false);
@@ -58,9 +58,11 @@ export function claudeAwaitedBash(t: TestContext, count = 1, options: {
   if (options.agent) tool("11:25:19", "Agent", "child-call", { run_in_background: true },
     { agentId: "child", status: "async_launched", isAsync: true });
   if (!options.skipWakeup) {
-    tool("11:25:27", "ScheduleWakeup", "wake", {
-      delaySeconds: 1500, noop: options.noop ?? false, prompt: options.prompt ?? `检查（${ids.join("、")}）`
-    }, { scheduledFor: Date.parse(at("11:51:00")), clampedDelaySeconds: 1500, wasClamped: false });
+    for (const id of options.reschedule ? ["wake", "wake-again"] : ["wake"]) {
+      tool("11:25:27", "ScheduleWakeup", id, {
+        delaySeconds: 1500, noop: options.noop ?? false, prompt: options.prompt ?? `检查（${ids.join("、")}）`
+      }, { scheduledFor: Date.parse(at("11:51:00")), clampedDelaySeconds: 1500, wasClamped: false });
+    }
   }
   if (!options.skipInterim) end("11:25:40", "Interim update", 600000);
 
@@ -78,6 +80,10 @@ export function claudeAwaitedBash(t: TestContext, count = 1, options: {
       { scheduledFor: 0, clampedDelaySeconds: 0, wasClamped: false, stopped: true, cancelledWakeups: 1 });
     end("11:38:00", "Verified final report", 103393);
   };
-  return { observe: () => detectClaudeTranscriptCompletion(request, opts), append, notification, finish, root,
+  const fail = () => append({ ...row("assistant", "11:25:30"), isApiErrorMessage: true, error: "server_error",
+    message: { id: uuid(200), role: "assistant", stop_reason: "stop_sequence", content: [{ type: "text", text: "Unavailable" }] } });
+  const nextInput = () => append({ ...row("user", "11:39:00"), promptId: uuid(101),
+    message: { role: "user", content: "New work" } });
+  return { fail, nextInput, observe: () => detectClaudeTranscriptCompletion(request, opts), append, notification, finish, root,
     conversation, submission, request, opts, file: f.file };
 }

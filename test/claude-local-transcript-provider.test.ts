@@ -4190,3 +4190,45 @@ test("a verified Bash notification can precede the first main reply and duration
   f.finish();
   assert.equal(f.observe()?.text, "Verified final report");
 });
+
+test("rescheduling a pending Bash task still requires exactly one matching completion", {
+  skip: process.platform === "win32"
+}, async t => {
+  const { claudeAwaitedBash } = await import("./fixtures/claude-331-awaited-bash.js");
+  const f = claudeAwaitedBash(t, 1, { reschedule: true });
+  assert.equal(f.observe(), undefined);
+  f.append(f.notification());
+  assert.equal(f.observe(), undefined);
+  f.finish();
+  assert.equal(f.observe()?.text, "Verified final report");
+});
+
+test("a linked Bash wait preserves explicit API failure before any duration", {
+  skip: process.platform === "win32"
+}, async t => {
+  const { claudeAwaitedBash } = await import("./fixtures/claude-331-awaited-bash.js");
+  const f = claudeAwaitedBash(t, 1, { skipInterim: true });
+  f.fail();
+  const outcome = f.observe();
+  assert.equal(outcome?.outcome, "failure");
+  assert.equal(outcome.metadata?.error, "server_error");
+});
+
+test("follow-up Send with a remaining independent shell requires the latest verified Bash report", {
+  skip: process.platform === "win32"
+}, async t => {
+  const { claudeAwaitedBash } = await import("./fixtures/claude-331-awaited-bash.js");
+  const f = claudeAwaitedBash(t, 2, { prompt: "bash-1" });
+  f.opts.agentRows[0].status = "shell";
+  const { sessionId, cwd, context: { pid } } = f.request;
+  const admit = () => captureClaudeManagedSendAdmission({ ...f.opts, sessionId, cwd, pid }).readiness.ready;
+  assert.equal(admit(), false);
+  f.append(f.notification());
+  assert.equal(admit(), false);
+  f.finish();
+  assert.equal(f.observe()?.text, "Verified final report");
+  assert.equal(detectClaudeTranscriptCompletionByHash(f.request, f.opts), undefined);
+  assert.equal(admit(), true);
+  f.nextInput();
+  assert.equal(admit(), false, "the previous report cannot authorize input over new work");
+});

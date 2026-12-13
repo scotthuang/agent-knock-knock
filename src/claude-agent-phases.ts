@@ -90,7 +90,13 @@ function recordWakeup(call: Row, row: Row, ledger: Ledger): boolean {
       !Number.isSafeInteger(result.scheduledFor) || !(Number(result.scheduledFor) > Date.parse(String(row.timestamp)))) return false;
   for (const task of ids) {
     const launch = ledger.launches.get(task);
-    if (!launch || ledger.tasks.has(task)) return false;
+    if (!launch) return false;
+    const existing = ledger.tasks.get(task);
+    // A second timer for the same live command does not create another task.
+    if (existing) {
+      if (existing.kind !== "bash" || existing.call !== launch || existing.completed) return false;
+      continue;
+    }
     ledger.tasks.set(task, { kind: "bash", call: launch, completed: false });
     ledger.pending++;
   }
