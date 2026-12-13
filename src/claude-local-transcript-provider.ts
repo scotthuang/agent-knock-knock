@@ -1,5 +1,5 @@
 import { acceptedClaudeTurnEvidence, assertSameClaudeTranscriptAcceptance } from "./claude-accepted-turn.js";
-import { observeClaudeAgentPhase, hasClaudeAgentPhaseForInput } from "./claude-agent-phases.js";
+import { claudeBashWaits, observeClaudeAgentPhase, hasClaudeAgentPhaseForInput } from "./claude-agent-phases.js";
 import { hasBlockingCompletionWork, hasUnresolvedBackgroundWork } from "./claude-transcript-background-policy.js";
 import { hasClosedClaudeToolBatches } from "./claude-native-transcript-chain.js";
 import { captureClaudePasteHistoryBoundary, verifyManagedPaste, type VerifiedManagedPaste } from "./claude-managed-paste.js";
@@ -2449,9 +2449,12 @@ export function completionFromRecords(
     }
     return undefined;
   };
+  const wakeups = claudeBashWaits(turnRecords);
   const phaseEnd = options.acceptedAgentRoot === promptUuid &&
     descendants.every(row => managedExecutionDirectoryMatches(row.cwd, snapshot.cwd))
-    ? observeClaudeAgentPhase(prompt, turnRecords, descendants, isClaudeRootHumanPrompt) : undefined;
+    ? observeClaudeAgentPhase(prompt, turnRecords, descendants, isClaudeRootHumanPrompt, wakeups) : undefined;
+  // A missing receipt or an invalid phase must never re-enable the ordinary foreground Bash exemption.
+  if (!phaseEnd && wakeups.size) return absentOrUnverifiable();
   if (phaseEnd === "pending") return options.allowPendingAgentPhase ? undefined : absentOrUnverifiable();
   if (descendants.some((record) =>
     record.isSidechain === true ||

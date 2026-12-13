@@ -16,10 +16,25 @@ can report `busy` while the owned PID registry reports `shell`.
 An `end_turn` reply followed by its `turn_duration` can complete that foreground
 Turn while the registry reports `shell`. A Bash tool result acknowledging a
 background launch, including a timeout that moved the build into the background,
-does not veto that evidence. Outstanding tool calls, disconnected chains,
+alone does not veto that evidence. Outstanding tool calls, disconnected chains,
 blocking stop hooks, ambiguous subagents/workflows and identity changes still
 fail closed. Completion means the foreground reply ended, not that every
 background command succeeded or every business acceptance check passed.
+
+For managed terminal Turns on Claude Code 2.1.331, a `ScheduleWakeup` call can
+identify a command whose result the agent still owes. AKK looks for an exact
+`backgroundTaskId` token from an earlier Bash receipt in the wakeup's `prompt`.
+It ignores stop and no-op calls, unrelated IDs and the wording of the reply.
+A linked wakeup requires a successful schedule receipt. An invalid link leaves
+the result unconfirmed.
+
+With this evidence, AKK keeps the first reply as an intermediate update. It
+waits for a recorded native completion notification matching both the task ID
+and Bash tool-use ID for each awaited command, then the main agent's final
+reply and duration under the accepted input. The agent count tracks async
+Agents separately. A timer firing alone cannot finish the task. A command with
+no linked wakeup retains the ordinary foreground behavior. This rule does
+not reopen previously settled Turns.
 
 A subsequent Send in `shell` state additionally verifies that the **latest**
 root prompt completed before capturing the new transcript boundary. A historical

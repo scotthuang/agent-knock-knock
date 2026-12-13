@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Managed Claude Code 2.1.331 terminal Turns now wait for the final report when Claude schedules a wakeup for a specific background Bash task. Independent background commands can still outlive the foreground reply. [Completion policy](docs/managed-task-result-delivery.md#completion-and-subsequent-messages)
+
 ## 0.16.31 / Pi 0.1.0-poc.39 / DeepSeek Harness 0.1.0-rc.45 — 2026-12-12
 
 - AKK can identify the foreground thread on Codex CLI 0.177.3 in tmux and Herdr. It reads the Session tab of `/status` and checks that the original empty input returns. Later 0.x versions can try the same read when the live report matches, without gaining permission to answer native prompts based on version alone.
