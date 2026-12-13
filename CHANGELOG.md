@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.16.32 / Pi 0.1.0-poc.40 / DeepSeek Harness 0.1.0-rc.46 — 2026-12-14
+
+- Managed Claude Code 2.1.331 terminal Turns now wait for the final report when Claude schedules a wakeup for a specific background Bash task. Independent background commands can still outlive the foreground reply. [Completion policy](docs/managed-task-result-delivery.md#completion-and-subsequent-messages)
+- Rescheduling the same pending command requires one completion notification. A verified final report permits a follow-up Send while an independent shell remains active. Explicit API errors before the first duration still reach the controller.
+- Codex thread discovery now works with SQLite shells that exit after a SQL `-cmd` argument. AKK enables `query_only` before the first read on the same connection.
+- Pi `0.1.0-poc.40` and DeepSeek Harness `0.1.0-rc.46` pin core `0.16.32` on npm `next`. Both retain their current Host requirements.
+
 ## 0.16.31 / Pi 0.1.0-poc.39 / DeepSeek Harness 0.1.0-rc.45 — 2026-12-12
 
 - AKK can identify the foreground thread on Codex CLI 0.177.3 in tmux and Herdr. It reads the Session tab of `/status` and checks that the original empty input returns. Later 0.x versions can try the same read when the live report matches, without gaining permission to answer native prompts based on version alone.

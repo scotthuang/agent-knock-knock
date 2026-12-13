@@ -3,6 +3,8 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { TerminalAcceptanceApplicationService } from "../src/terminal-acceptance-application-service.js";
 import { claudeMonitorIncident } from "./support/claude-monitor-incident.js";
+import { terminalMonitorReconciliationEligibility } from "../src/terminal-monitor-reconciliation-eligibility.js";
+import { claudeAwaitedBash } from "./fixtures/claude-331-awaited-bash.js";
 import { claude331CachedHistory, claude331CachedPaste, claude331PastedRoot } from "./fixtures/claude-331-managed-paste.js";
 import { detectClaudeTranscriptAcceptance, detectClaudeTranscriptCompletion } from "../src/claude-local-transcript-provider.js";
 import { detectorDiagnostic, prepareDetectorNotification } from "../src/terminal-monitor-diagnostic-notification.js";
@@ -1793,4 +1795,50 @@ test("a cache-backed Claude async-agent turn delivers only its resumed main answ
   poll();
   assert.deepEqual(delivered, ["done"], "16:00 and repeated observation");
   assert.equal(h.order.filter(event => event === "append:terminal_bridge_completion_claimed").length, 1);
+});
+
+test("an awaited Bash command delivers only the resumed report, even after the outbox is recreated", {
+  skip: process.platform === "win32"
+}, t => {
+  const f = claudeAwaitedBash(t), h = createHarness([], "claude");
+  Object.assign(h.conversation, f.conversation, { gateway_method: "agent-knock-knock.callback" });
+  const delivered: string[] = [];
+  h.ports.delivery.deliver = ({ message }) => {
+    delivered.push(message.body);
+    return { kind: "test", injection: { status: "accepted" }, wake: { status: "accepted" } };
+  };
+  const poll = (service = h.service) => {
+    const completion = f.observe();
+    if (!completion) return;
+    assert.equal(completion.metadata?.prompt_uuid, f.root.uuid);
+    assert.equal(completion.outcome, "success");
+    assert.equal(completion.text, "Verified final report");
+    const prepared = service.prepareTerminalCompletion({ options: { statePath: STATE_PATH }, statePath: STATE_PATH,
+      logPath: LOG_PATH, conversationId: h.conversation.conversation_id, actor: "claude-code",
+      terminalControl: TERMINAL_CONTROL, terminalMessageId: "message-1", completion });
+    if (prepared.claimed) {
+      assert.equal(prepared.prepared.message.turn_id, f.conversation.turn_id);
+      assert.equal(prepared.prepared.message.type, "done");
+      service.runPrepared(prepared.prepared);
+    }
+  };
+  poll();
+  assert.equal(delivered.length, 0, "11:25 intermediate answer");
+  f.append(f.notification());
+  poll();
+  assert.equal(delivered.length, 0, "11:36 native completion without the main report");
+  f.finish();
+  poll();
+  assert.deepEqual(delivered, ["Verified final report"], "11:38 resumed answer");
+  assert.equal(h.stored().status, "idle");
+  poll();
+  const restarted = createCallbackOutboxService(h.ports);
+  assert.equal(restarted.reconcileDelivery({ statePath: STATE_PATH, logPath: LOG_PATH }).handled, false);
+  assert.deepEqual(terminalMonitorReconciliationEligibility(h.stored()).next(), {
+    done: true, value: { eligible: false, reason: "conversation_status_idle" }
+  });
+  poll(restarted);
+  assert.deepEqual(delivered, ["Verified final report"]);
+  assert.equal(h.order.filter(event => event === "append:terminal_bridge_completion_claimed").length, 1);
+  assert.equal(h.order.filter(event => event === "append:terminal_bridge_completion_detected").length, 1);
 });

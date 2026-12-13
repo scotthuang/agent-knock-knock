@@ -4072,3 +4072,163 @@ test("durable Claude readers recover a completed async phase only against its ve
   assert.equal(fallback(stale).status, "unavailable");
   assert.equal(dead(stale).status, "unverifiable");
 });
+
+test("Claude Bash waits require an exact, recorded terminal for every scheduled task", {
+  skip: process.platform === "win32"
+}, async t => {
+  const { claudeAwaitedBash } = await import("./fixtures/claude-331-awaited-bash.js");
+  for (const mode of ["missing", "human", "spoofed producer", "wrong tool", "wrong task", "duplicate", "conflict",
+    "failed", "another pending", "later input", "wrong generation", "foreign directory", "wrong parent",
+    "two complete", "unrelated service"]) {
+    await t.test(mode, t => {
+      const two = ["another pending", "two complete", "unrelated service"].includes(mode);
+      const f = claudeAwaitedBash(t, two ? 2 : 1, mode === "unrelated service" ? { prompt: "bash-1" } : {});
+      if (mode === "wrong generation") f.submission.turn_id = "stale-turn";
+      assert.equal(f.observe(), undefined, "the first duration never settles an awaited command");
+      if (mode !== "missing") {
+        const notice = f.notification(1, mode === "failed" ? "failed" : "completed");
+        if (mode === "wrong tool") notice.message.content = notice.message.content.replace("call-1", "call-9");
+        if (mode === "wrong task") notice.message.content = notice.message.content.replace("bash-1", "bash-9");
+        if (mode === "spoofed producer") notice.origin.producer = "human";
+        if (mode === "foreign directory") notice.cwd = "/unrelated-workspace";
+        if (mode === "wrong parent") notice.parentUuid = f.root.uuid;
+        if (mode === "human" || mode === "later input") {
+          f.append({ ...notice, origin: { kind: "human" }, promptSource: "user", turnOrigin: "human",
+            message: { role: "user", content: mode === "human" ? notice.message.content : "Run a later task" } });
+        } else f.append(notice);
+        if (mode === "duplicate" || mode === "conflict") f.append(f.notification(1, mode === "conflict" ? "failed" : "completed"));
+        if (mode === "two complete") f.append(f.notification(2));
+      }
+      f.finish();
+      const complete = mode === "two complete" || mode === "unrelated service";
+      assert.equal(f.observe()?.text, complete ? "Verified final report" : undefined);
+    });
+  }
+});
+
+test("Claude keeps independent background services outside a managed Bash wait", {
+  skip: process.platform === "win32"
+}, async t => {
+  const { claudeAwaitedBash } = await import("./fixtures/claude-331-awaited-bash.js");
+  for (const options of [{ skipWakeup: true }, { noop: true }, { prompt: "bash-10 prefix-bash-1 bash-1_suffix" }]) {
+    const f = claudeAwaitedBash(t, 1, options);
+    assert.equal(f.observe()?.text, "Interim update");
+  }
+});
+
+test("an awaited Bash phase cannot fall back to foreground success without verified receipts", {
+  skip: process.platform === "win32"
+}, async t => {
+  const { claudeAwaitedBash } = await import("./fixtures/claude-331-awaited-bash.js");
+  const f = claudeAwaitedBash(t);
+  const saved = f.submission.acceptance_evidence;
+  const fallback = (acceptanceEvidence?: unknown) =>
+    observeClaudeUserExplicitFallbackTranscript(f.request, { claudeHome: f.opts.claudeHome, acceptanceEvidence });
+  const dead = () => observeClaudeDeadProcessTranscriptCompletion(f.request, { ...f.opts, acceptanceEvidence: saved });
+  assert.equal(detectClaudeTranscriptCompletionByHash(f.request, f.opts), undefined);
+  assert.equal(fallback().status, "pending");
+  assert.equal(fallback(saved).status, "pending");
+  assert.equal(dead().status, "unverifiable");
+  f.append(f.notification());
+  assert.equal(fallback(saved).status, "pending");
+  f.finish();
+  assert.equal(fallback(saved).status, "completed");
+  assert.equal(dead().status, "present");
+  assert.equal(detectClaudeTranscriptCompletionByHash(f.request, f.opts), undefined);
+});
+
+test("Claude verifies both the Bash launch and wakeup receipts before using a later answer", {
+  skip: process.platform === "win32"
+}, async t => {
+  const { claudeAwaitedBash } = await import("./fixtures/claude-331-awaited-bash.js");
+  for (const mode of ["failed launch", "missing schedule", "stale wakeup", "wrong owner", "failed wakeup", "zero agents"]) {
+    await t.test(mode, t => {
+      const f = claudeAwaitedBash(t);
+      const rows = fs.readFileSync(f.file, "utf8").trimEnd().split("\n").map(line => JSON.parse(line));
+      const result = (id: string) => rows.find(row => row.message?.content?.[0]?.tool_use_id === id);
+      const launch = result("call-1"), wake = result("wake");
+      if (mode === "failed launch") launch.message.content[0].is_error = true;
+      if (mode === "missing schedule") delete wake.toolUseResult;
+      if (mode === "stale wakeup") wake.toolUseResult.scheduledFor = Date.parse(wake.timestamp) - 1;
+      if (mode === "wrong owner") wake.sourceToolAssistantUUID = launch.sourceToolAssistantUUID;
+      if (mode === "failed wakeup") wake.message.content[0].is_error = true;
+      if (mode === "zero agents") rows.at(-1).pendingBackgroundAgentCount = 0;
+      fs.writeFileSync(f.file, rows.map(row => JSON.stringify(row) + "\n").join(""));
+      assert.equal(f.observe(), undefined);
+      f.append(f.notification());
+      f.finish();
+      assert.equal(f.observe()?.text, mode === "zero agents" ? "Verified final report" : undefined);
+    });
+  }
+});
+
+test("a scheduled Bash command and an async Agent each owe their own notification", {
+  skip: process.platform === "win32"
+}, async t => {
+  const { claudeAwaitedBash } = await import("./fixtures/claude-331-awaited-bash.js");
+  for (const completed of ["agent", "shell", "both"]) {
+    const f = claudeAwaitedBash(t, 1, { agent: true });
+    assert.equal(f.observe(), undefined);
+    if (completed !== "shell") {
+      const child = f.notification();
+      child.message.content = child.message.content.replaceAll("bash-1", "child").replace("call-1", "child-call");
+      f.append(child);
+    }
+    if (completed !== "agent") f.append(f.notification());
+    f.finish();
+    assert.equal(f.observe()?.text, completed === "both" ? "Verified final report" : undefined);
+  }
+});
+
+test("a verified Bash notification can precede the first main reply and duration", {
+  skip: process.platform === "win32"
+}, async t => {
+  const { claudeAwaitedBash } = await import("./fixtures/claude-331-awaited-bash.js");
+  const f = claudeAwaitedBash(t, 1, { skipInterim: true });
+  f.append(f.notification());
+  assert.equal(f.observe(), undefined);
+  f.finish();
+  assert.equal(f.observe()?.text, "Verified final report");
+});
+
+test("rescheduling a pending Bash task still requires exactly one matching completion", {
+  skip: process.platform === "win32"
+}, async t => {
+  const { claudeAwaitedBash } = await import("./fixtures/claude-331-awaited-bash.js");
+  const f = claudeAwaitedBash(t, 1, { reschedule: true });
+  assert.equal(f.observe(), undefined);
+  f.append(f.notification());
+  assert.equal(f.observe(), undefined);
+  f.finish();
+  assert.equal(f.observe()?.text, "Verified final report");
+});
+
+test("a linked Bash wait preserves explicit API failure before any duration", {
+  skip: process.platform === "win32"
+}, async t => {
+  const { claudeAwaitedBash } = await import("./fixtures/claude-331-awaited-bash.js");
+  const f = claudeAwaitedBash(t, 1, { skipInterim: true });
+  f.fail();
+  const outcome = f.observe();
+  assert.equal(outcome?.outcome, "failure");
+  assert.equal(outcome.metadata?.error, "server_error");
+});
+
+test("follow-up Send with a remaining independent shell requires the latest verified Bash report", {
+  skip: process.platform === "win32"
+}, async t => {
+  const { claudeAwaitedBash } = await import("./fixtures/claude-331-awaited-bash.js");
+  const f = claudeAwaitedBash(t, 2, { prompt: "bash-1" });
+  f.opts.agentRows[0].status = "shell";
+  const { sessionId, cwd, context: { pid } } = f.request;
+  const admit = () => captureClaudeManagedSendAdmission({ ...f.opts, sessionId, cwd, pid }).readiness.ready;
+  assert.equal(admit(), false);
+  f.append(f.notification());
+  assert.equal(admit(), false);
+  f.finish();
+  assert.equal(f.observe()?.text, "Verified final report");
+  assert.equal(detectClaudeTranscriptCompletionByHash(f.request, f.opts), undefined);
+  assert.equal(admit(), true);
+  f.nextInput();
+  assert.equal(admit(), false, "the previous report cannot authorize input over new work");
+});
