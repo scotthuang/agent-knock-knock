@@ -26,7 +26,8 @@ identify a command whose result the agent still owes. AKK looks for an exact
 `backgroundTaskId` token from an earlier Bash receipt in the wakeup's `prompt`.
 It ignores stop and no-op calls, unrelated IDs and the wording of the reply.
 A linked wakeup requires a successful schedule receipt. An invalid link leaves
-the result unconfirmed.
+the result unconfirmed. Repeated schedules for the same pending launch
+share a single completion requirement.
 
 With this evidence, AKK keeps the first reply as an intermediate update. It
 waits for a recorded native completion notification matching both the task ID
@@ -34,7 +35,10 @@ and Bash tool-use ID for each awaited command, then the main agent's final
 reply and duration under the accepted input. The agent count tracks async
 Agents separately. A timer firing alone cannot finish the task. A command with
 no linked wakeup retains the ordinary foreground behavior. This rule does
-not reopen previously settled Turns.
+not reopen previously settled Turns. An unrelated task notification inside
+the same chain can make the result ambiguous. AKK leaves that result
+unconfirmed. An explicit Claude API error before any duration can still
+report failure for the accepted task.
 
 A subsequent Send in `shell` state additionally verifies that the **latest**
 root prompt completed before capturing the new transcript boundary. A historical
