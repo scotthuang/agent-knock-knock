@@ -1861,6 +1861,7 @@ test("2.1.331 Status binds the tab footer, wrapped diagnostics and fresh session
     screen.replace("  Model:", "  Session ID: /other\n  Model:"),
     screen.replace("such as /advisor", "Session ID: /other"),
     screen.replace("    echo", "  Model: unknown\n    echo"),
+    screen.replace("    echo", "    Session ID: another-session\n    echo"),
     screen + "\nChoose an option"
   ]) {
     assert.notEqual(observeClaudeNativeInspection({ ...request, screen: altered }).status, "observed");

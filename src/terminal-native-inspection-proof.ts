@@ -327,6 +327,10 @@ const COUNTED_AGENTS = / · ← (?:1 agent|(?:[2-9]|[1-9]\d|99\+) agents)$/u;
 const PASTE_DELETED_HINT = / {2,}ctrl\+y to paste deleted text$/u;
 const RIGHT_EFFORT = / {2,}[●○◐◉◈] (?:low|medium|high|xhigh|max) · \/effort$/iu;
 
+export function claudeStashBadgeVisible(line: string): boolean {
+  return /›\s+stashed\s*$/u.test(line.trimEnd().replace(RIGHT_EFFORT, ""));
+}
+
 /** Closed native vocabulary; joining wrapped rows never licenses unknown text. */
 export function knownClaudeComposerFooter(lines: readonly string[]): boolean {
   // 2.1.331 puts the agent count after the mode, with an optional right-column

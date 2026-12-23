@@ -7,12 +7,17 @@ import { codexTerminalAgentAdapter } from
 import { createTerminalModelControlPorts } from
   "../src/terminal-model-control-bridge.js";
 import {
+  discoverTerminalModelOptions,
   planTerminalModelControl,
   probeTerminalModelControl,
   terminalModelControlProfileForPlan
 } from "../src/terminal-model-control.js";
 import type { TerminalControlRef } from
   "../src/terminal-control-ref.js";
+
+import { claudeTerminalAgentAdapter } from "../src/claude-terminal-agent-adapter.js";
+import { exactClaudeModelControlComposerCapture, exactTerminalComposerCapture } from "../src/terminal-composer-classifier.js";
+import { isExactClaudeIdleComposer } from "../src/terminal-native-inspection-proof.js";
 
 const CONTROL: TerminalControlRef = {
   kind: "tmux",
@@ -149,4 +154,52 @@ test("Codex 0.155.1 model-control bridge blocks its profiled questionnaire", asy
     ports.sendText(CONTROL, "/model"),
     /exact Codex empty composer changed/u
   );
+});
+
+test("Claude 2.1.331 refuses Enter if its selected /model suggestion changes", async () => {
+  const plan = planTerminalModelControl(probeTerminalModelControl("claude", "2.1.331"));
+  const divider = "─".repeat(100);
+  const idle = [divider, "❯", divider, "  ⏵⏵ auto mode on (shift+tab to cycle)"].join("\n");
+  const popup = (model: string) => [
+    divider, "❯ /model", divider,
+    `  ❯ /model                      Switch model (currently ${model})`,
+    "    /effort                     Set the model's effort level"
+  ].join("\n");
+  const sent: string[] = [];
+  let screen = idle;
+  const ports = createTerminalModelControlPorts({
+    adapter: claudeTerminalAgentAdapter, plan,
+    beforeInput: () => {
+      if (screen === popup("Opus 5.5")) screen = popup("Sonnet 5.5");
+    },
+    runtimePorts: {
+      verifyTerminalIdentity: async (_agent, control) => control,
+      captureStyled: async () => screen,
+      sendText: async (_control, text) => {
+        sent.push(text);
+        screen = popup("Opus 5.5");
+      },
+      sendKeys: async (_control, keys) => {
+        sent.push(...keys);
+        if (keys[0] === "Escape") screen = idle;
+      },
+      sleep: async () => undefined
+    },
+    classifiers: {
+      stripEscapes: value => value,
+      sameIdentity: (left, right) => left === right,
+      currentCodexComposer: () => undefined,
+      inspectCodexAsyncQuestionInputMode: () => "absent",
+      codexActiveWriterViewerVisible: () => false,
+      isExactClaudeIdleComposer,
+      exactClaudeModelControlComposer: exactClaudeModelControlComposerCapture,
+      exactTerminalComposer: exactTerminalComposerCapture
+    }
+  });
+  await assert.rejects(discoverTerminalModelOptions({
+    agent: "claude", agentVersion: "2.1.331", plan,
+    terminalControl: { ...CONTROL, currentCommand: "claude" }, ports
+  }), /popup changed before Enter/u);
+  assert.deepEqual(sent, ["/model", "Escape"]);
+  assert.equal(screen, idle);
 });

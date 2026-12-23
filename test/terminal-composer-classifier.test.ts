@@ -47,6 +47,19 @@ test("Claude 2.1.303 completed shell footer admits empty input but rejects draft
   assert.equal(claudeUserExplicitReadiness(screen.replace(/✻ Cogitated[^\n]+/u, "✻ Working…")).reason, "foreground_running");
 });
 
+test("Claude 2.1.331 right-aligned effort cannot hide an occupied stash", () => {
+  const mode = "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents";
+  const effort = "          ● high · /effort";
+  const composer = ["─".repeat(100), "❯", "─".repeat(100)].join("\n");
+  assert.equal(claudeUserExplicitReadiness([composer, mode + effort].join("\n")).ready, true);
+  for (const screen of [
+    [composer, mode + "     › stashed" + effort],
+    ["  Draft restored · › stashed" + effort, composer, mode]
+  ]) {
+    assert.equal(claudeUserExplicitReadiness(screen.join("\n")).reason, "stash_not_empty");
+  }
+});
+
 const FULLSCREEN_IDLE = [
   "\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m",
   "", "  GPT-6-Astra high · /repo",

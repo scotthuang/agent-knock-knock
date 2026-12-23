@@ -76,7 +76,7 @@ function exactClaudeModelControlComposerCapture(
   if (
     !frame ||
     frame.composerRows.length !== 1 ||
-    frame.composerRows[0].replace(/^\s*❯\s?/u, "").trimEnd() !== expectedText
+    !/^\s*❯\s\/model\s*$/u.test(frame.composerRows[0])
   ) return undefined;
   if (plan.behaviorProfile === TERMINAL_MODEL_CONTROL_PROFILE_IDS.claude21331) {
     const popup = claude331SlashPopup(frame);

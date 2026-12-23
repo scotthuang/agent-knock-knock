@@ -765,7 +765,8 @@ function parseClaudeStatusFields(regionLines: readonly string[], modern: boolean
         line.length > CLAUDE_STATUS_PANEL_MAX_DIAGNOSTIC_LINE_LENGTH ||
         !(
           warning.test(line) ||
-          (diagnosticWarningCount > 0 && continuation.test(line))
+          (diagnosticWarningCount > 0 && continuation.test(line) &&
+            !PROFILED_CLAUDE_STATUS_PANEL_FIELDS.has(line.split(":", 1)[0].trim()))
         )
       ) {
         return {

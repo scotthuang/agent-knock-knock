@@ -1,4 +1,4 @@
-import { exactClaudeComposerFrame, knownClaudeComposerFooter, stripTerminalEscapeSequences } from "./terminal-native-inspection-proof.js";
+import { claudeStashBadgeVisible, exactClaudeComposerFrame, knownClaudeComposerFooter, stripTerminalEscapeSequences } from "./terminal-native-inspection-proof.js";
 
 export interface ClaudeUserExplicitReadiness {
   readonly ready: boolean;
@@ -7,7 +7,6 @@ export interface ClaudeUserExplicitReadiness {
   readonly message?: string;
 }
 
-const STASH_BADGE_SUFFIX = /›\s+stashed\s*$/u;
 const CLEAR_HINT = /^\s*(?:Draft restored\s*·\s*)?new task\? \/clear to save \d+(?:\.\d)?[kmbt]? tokens\s*$/u;
 // Native 2.1.295 spinner frames include the middle dot and reduced-motion dot.
 const SPINNER = /^\s*[·✢✳✶✻✽●✣✤✥✦✧]\s+.+(?:…|\.\.\.)(?:\s+\([^)]*\))?\s*$/u;
@@ -48,7 +47,7 @@ export function claudeUserExplicitReadiness(
   // Its absence is not proof: Claude can hide its notification area.
   const currentBody = frame.lines.slice(0, frame.openIndex).filter(line => line.trim());
   const aboveComposer = currentBody.at(-1) ?? "";
-  if ([aboveComposer, ...frame.trailing].some(line => STASH_BADGE_SUFFIX.test(line))) return {
+  if ([aboveComposer, ...frame.trailing].some(claudeStashBadgeVisible)) return {
     ready: false, reason: "stash_not_empty",
     message: "This window has a stashed draft. Before retrying, restore or clear it yourself in the window. " +
       "Wait until Claude is idle; with an empty input box, press Ctrl+S once to restore it and save any wanted text. " +

@@ -1774,6 +1774,7 @@ test("2.1.331 inline /model and tclaude custom model require the native session-
     "    /effort                     Set the model's effort level"
   ].join("\n");
   assert.ok(exactClaudeModelControlComposerCapture(popup, plan, "/model"));
+  assert.equal(exactClaudeModelControlComposerCapture(popup.replace("❯ /model", "/model"), plan, "/model"), undefined);
   assert.equal(exactClaudeModelControlComposerCapture(popup.replace("❯ /model", "  /model"), plan, "/model"), undefined);
   assert.equal(exactClaudeModelControlComposerCapture(popup, CLAUDE_PLAN, "/model"), undefined);
   const screen = [
