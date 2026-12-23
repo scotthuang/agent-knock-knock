@@ -1,10 +1,10 @@
 {
   "name": "@scotthuang/agent-knock-knock",
-  "version": "0.16.33",
+  "version": "0.16.34",
   "repository": "scotthuang/agent-knock-knock",
-  "commit": "dc34a3cbc10846f7cd72de9a60060eef206d3207",
-  "asset": "scotthuang-agent-knock-knock-0.16.33.tgz",
-  "sha256": "b9c6f18af428d9a0fe4617a84f18ee18c36d4364491c50ffbd9cd897ef0f973a",
-  "bytes": 4137951,
-  "changelog": "Support Codex CLI 0.180.0, its new model picker labels and an existing 0.179.0 shared server."
+  "commit": "a3a27c76d9b042c880e36287308c39a81aa8169f",
+  "asset": "scotthuang-agent-knock-knock-0.16.34.tgz",
+  "sha256": "ae26e5dd4f597c6904110a8e65930dd2d31ffd4a6b122e60ce4b5ceb11c8108d",
+  "bytes": 4142193,
+  "changelog": "Support Claude Code 2.1.331 terminal status and session-only model selection with tclaude. Preserve stashed drafts and recognize the Max effort indicator."
 }
