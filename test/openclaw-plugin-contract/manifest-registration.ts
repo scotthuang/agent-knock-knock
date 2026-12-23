@@ -121,12 +121,13 @@ test("OpenClaw runtime registrations match the published manifest", () => {
     "agent_knock_knock_cancel",
     "agent_knock_knock_close"
   ]);
+  // Core 0.16.34 adds Claude Code 2.1.331 to native_inspect's description.
   const schemaBytes = JSON.stringify(
     registeredTools.map((name) => [name, toolDefinitions.get(name)?.parameters])
   );
   assert.equal(
     createHash("sha256").update(schemaBytes).digest("hex"),
-    "5467df2ef8bdafa1cfbe1f42655229d6564b7955ca37d35ab8e0001aaa8d4086"
+    "cb12d1b16b3322657f38fb231463fc30e7a1d7f5c48422f2d64bd9276375dc04"
   );
   assert.deepEqual(sorted(metadataTools), sorted(contractedTools));
   assert.match(
