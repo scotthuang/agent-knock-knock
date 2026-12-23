@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CodexNativeClient } from "../src/codex-native-client.js";
+import { nativeTurnProjection } from "../src/codex-native-public-projection.js";
 import { CodexNativeError } from "../src/codex-native-types.js";
 import type { CodexAppServerReadTransport } from "../src/codex-app-server-transport.js";
 
@@ -134,6 +135,31 @@ test("0.177.3 turn metadata and caller IDs cannot select or complete another tas
     assert.deepEqual(snapshot.selectedTurn?.items, []);
     assert.doesNotMatch(JSON.stringify(snapshot), /fixture-only/);
     assert.deepEqual(f.sent.filter(m => m.method === "thread/turns/list").map(m => m.params.cursor), [undefined, "turn-cursor"]);
+  } finally { c.close(); }
+});
+
+test("0.180.0 revisions, metadata and file environments cannot retarget or enter a public answer", async () => {
+  const f = new Fixture(); f.serverVersion = "0.180.0";
+  f.handler = m => {
+    if (m.method === "thread/turns/list") return m.params.cursor
+      ? { ...page([{ ...turn(), metadata: page([{ turnId: TURN, sourceItemId: "file", firstSeenOrdinal: 1,
+          record: { type: "attachment", path: "/private/attachment" } }], "metadata-next") }]), itemsRevision: "newer" }
+      : { ...page([{ ...turn("newer"), clientTurnId: TURN }], "turn-next"), itemsRevision: TURN };
+    if (m.method === "thread/items/list") return page([entry(m.params.turnId, {
+      id: "answer", type: "agentMessage", phase: "final_answer", text: m.params.turnId === TURN ? "Exact answer" : "Other answer",
+      fileEnvironment: { environmentId: "other", cwd: "/private/other", workspaceRoots: ["/private"] }
+    })]);
+    return baseHandler(m);
+  };
+  const c = await connect(f);
+  try {
+    const snapshot = await c.readSnapshot(THREAD, TURN);
+    assert.equal(snapshot.latestTurnId, "newer");
+    assert.equal(snapshot.thread.cwd, "/tmp/work");
+    assert.deepEqual(nativeTurnProjection(snapshot.selectedTurn), {
+      id: TURN, status: "completed", items_complete: true, final_text: "Exact answer"
+    });
+    assert.deepEqual(f.sent.filter(m => m.method === "thread/turns/list").map(m => m.params.cursor), [undefined, "turn-next"]);
   } finally { c.close(); }
 });
 
@@ -317,6 +343,33 @@ test("replayed approvals are scoped, exactly answered, and stale or duplicate re
     await assert.rejects(c.respond(interaction, { decision: "accept" }), /no longer pending/u);
     f.emit({ method: "serverRequest/resolved", params: { threadId: THREAD, requestId: 7 } });
     assert.deepEqual(c.getInteractions(THREAD), []);
+  } finally { c.close(); }
+});
+
+test("0.180.0 sandbox retry keeps the command item but requires its own approval exactly once", async () => {
+  const f = new Fixture(); f.serverVersion = "0.180.0";
+  f.handler = m => {
+    if (m.method === "thread/resume" || m.method === "thread/read") return { thread: thread("active") };
+    if (m.method === "thread/turns/list") return page([turn(TURN, "inProgress")]);
+    return baseHandler(m);
+  };
+  const request = (id: number, approvalId: string | null) => f.emit({ id, method: "item/commandExecution/requestApproval",
+    params: { threadId: THREAD, turnId: TURN, itemId: "command", kind: "command", approvalId,
+      command: "printf fixture", availableDecisions: ["accept", "decline"] } });
+  const c = await connect(f);
+  try {
+    await c.subscribe(THREAD);
+    request(81, null);
+    const [initial] = c.getInteractions(THREAD);
+    f.emit({ method: "serverRequest/resolved", params: { threadId: THREAD, requestId: 81 } });
+    request(82, "sandbox-retry");
+    const [retry] = c.getInteractions(THREAD);
+    assert.notEqual(initial.id, retry.id);
+    assert.equal(retry.approvalId, "sandbox-retry");
+    await assert.rejects(c.respond(initial, { decision: "accept" }), { code: "stale_interaction" });
+    await c.respond(retry, { decision: "decline" });
+    await assert.rejects(c.respond(retry, { decision: "decline" }), { code: "stale_interaction" });
+    assert.deepEqual(f.sent.filter(m => m.result), [{ id: 82, result: { decision: "decline" } }]);
   } finally { c.close(); }
 });
 

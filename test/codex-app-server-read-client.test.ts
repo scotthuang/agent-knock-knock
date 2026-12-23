@@ -91,6 +91,7 @@ test("bootstraps only the audited TUI/backend pair and pins subsequent reads to 
     ["0.159.2", "0.159.2", false],
     ["0.159.3", "0.159.3", false],
     ["0.159.3", "0.160.0", true],
+    ["0.180.0", "0.179.0", true],
     ["0.160.0", "0.160.0", false]
   ] as const) {
     const fixture = new FixtureTransport(() => ({ thread: thread() }),
@@ -114,6 +115,9 @@ test("rejects unbound patch drift, reversed pairs and unaudited bootstrap backen
     ["0.159.0", "0.159.1", true],
     ["0.159.0", "0.159.3", true],
     ["0.159.3", "0.160.0", false],
+    ["0.180.0", "0.179.0", false],
+    ["0.179.0", "0.180.0", true],
+    ["0.180.0", "0.179.1", true],
     ["0.160.0", "0.159.3", true],
     ["0.159.2", "0.160.0", true],
     ["0.159.3", "0.160.1", true]

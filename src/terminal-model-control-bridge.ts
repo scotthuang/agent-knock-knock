@@ -212,7 +212,7 @@ export function createTerminalModelControlPorts(
           false,
           false,
           captureInput.expectedComposer === plan.command
-            ? terminalModelControlSlashCompletionRows(plan)
+            ? terminalModelControlSlashCompletionRows(plan, styledScreen)
             : undefined,
           captureInput.expectedComposer === plan.command &&
             terminalModelControlAllowsStyledSlashPopupWithoutViewportPaint(plan),

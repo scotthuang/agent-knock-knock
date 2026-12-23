@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { exactCodexFullscreenSlashComposerCapture } from "../src/codex-fullscreen-composer-proof.js";
 import {
   CLAUDE_MODEL_CONTROL_AGENT_VERSION,
   CODEX_MODEL_CONTROL_AGENT_VERSION,
@@ -142,7 +143,8 @@ test("model-control registry is the canonical verified profile catalog", () => {
         ["0.171.0", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01710],
         ["0.173.0", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01730],
         ["0.175.0", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01750],
-        ["0.177.3", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01773]
+        ["0.177.3", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01773],
+        ["0.180.0", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01800]
       ] as const).map(([agentVersion, behaviorProfile]) => ({
         agent: "codex",
         agentVersion,
@@ -157,7 +159,7 @@ test("model-control registry is the canonical verified profile catalog", () => {
         zeroRollout: true,
         residualContinuation: true,
         residualRepair: true,
-        slashCompletionRows: [
+        slashCompletionRows: agentVersion === "0.180.0" ? [] : [
           "› /model  choose what model and reasoning effort to use"
         ],
         styledPopupWithoutViewportPaint: true
@@ -385,4 +387,20 @@ test("ordinary, residual-entry, and repair authority remain domain-separated", (
     residualFingerprint: "surface-a"
   });
   assert.equal(new Set([ordinary, residual, repair]).size, 3);
+});
+
+test("0.180.0 /model completion must match the active footer and selected row style", () => {
+  const plan = planTerminalModelControl(probeTerminalModelControl("codex", "0.180.0"));
+  for (const [width, model] of [[80, "GPT-6.3 Astra"], [200, "GPT-6.1 Sol"]] as const) {
+    const rule = "─".repeat(width);
+    const popup = [`\x1b[1;7m› /model  \x1b[0;7m${model} · choose model and reasoning effort\x1b[1m   \x1b[0m`,
+      rule, "\x1b[1m›\x1b[0m /model", rule, `  ${model} low · /repo`].join("\n");
+    const verify = (screen: string) => exactCodexFullscreenSlashComposerCapture(screen, "/model",
+      terminalModelControlSlashCompletionRows(plan, screen), true, "0.180.0");
+    assert.equal(verify(popup)?.popup, true);
+    assert.equal(verify(popup.replace(model, "GPT-6.2 Astra")), undefined);
+    assert.equal(verify(popup.replace("\x1b[1;7m", "")), undefined);
+    assert.equal(verify(popup.replace("reasoning effort", "reasoning effort now")), undefined);
+    assert.equal(verify(popup.replace(" /model\n", " /model draft\n")), undefined);
+  }
 });

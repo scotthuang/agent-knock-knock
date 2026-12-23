@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.16.33 / Pi 0.1.0-poc.41 / DeepSeek Harness 0.1.0-rc.47 — 2026-12-23
+
+- Support Codex CLI 0.180.0 with a matching shared server or an existing 0.179.0 server. Watches can continue reading compatible history, while native question replies require the original backend binding. [Compatibility and evidence](docs/codex-0.180.0-compatibility.md)
+- Recognize the new spaced model names in the Codex footer, model picker and reasoning picker. Model selection still requires visible, unambiguous rows.
+- Pi `0.1.0-poc.41` and DeepSeek Harness `0.1.0-rc.47` pin core `0.16.33` on npm `next`. Their Host requirements are unchanged.
+
 ## 0.16.32 / Pi 0.1.0-poc.40 / DeepSeek Harness 0.1.0-rc.46 — 2026-12-14
 
 - Managed Claude Code 2.1.331 terminal Turns now wait for the final report when Claude schedules a wakeup for a specific background Bash task. Independent background commands can still outlive the foreground reply. [Completion policy](docs/managed-task-result-delivery.md#completion-and-subsequent-messages)

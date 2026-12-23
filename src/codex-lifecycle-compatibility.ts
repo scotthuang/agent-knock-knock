@@ -2,7 +2,7 @@ const PAGINATED_VERSIONS = [
   "0.158.0", "0.159.0", "0.159.2", "0.159.3", "0.160.0",
   "0.162.1", "0.164.0", "0.165.0", "0.166.0", "0.167.0",
   "0.169.0", "0.170.0", "0.171.0", "0.173.0", "0.175.0",
-  "0.177.3"
+  "0.177.3", "0.180.0"
 ] as const;
 
 const CODEX_LIFECYCLE_PROFILES: Readonly<Record<string, string>> = Object.freeze({
@@ -21,7 +21,7 @@ const CODEX_LIFECYCLE_PROFILES: Readonly<Record<string, string>> = Object.freeze
 });
 
 export type CodexPaginatedVersion = typeof PAGINATED_VERSIONS[number];
-export type CodexPaginatedBackendVersion = CodexPaginatedVersion;
+export type CodexPaginatedBackendVersion = CodexPaginatedVersion | "0.179.0";
 
 /** Versions whose paginated history and physical TUI binding are verified together. */
 export function isCodexPaginatedVersion(value: unknown): value is CodexPaginatedVersion {
@@ -55,7 +55,8 @@ export function isAuditedCodexPaginatedServerPair(
 ): serverVersion is CodexPaginatedBackendVersion {
   return isCodexPaginatedVersion(agentVersion) && agentVersion === serverVersion ||
     agentVersion === "0.159.0" && serverVersion === "0.159.2" ||
-    agentVersion === "0.159.3" && serverVersion === "0.160.0";
+    agentVersion === "0.159.3" && serverVersion === "0.160.0" ||
+    agentVersion === "0.180.0" && serverVersion === "0.179.0";
 }
 
 /**

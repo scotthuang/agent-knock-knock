@@ -198,8 +198,7 @@ for (const version of ["0.158.0", "0.159.0", "0.159.2", "0.159.3", "0.160.0", "1
   });
 }
 
-test("0.177.3 Full Access confirmation owns input even above a ready composer", async () => {
-  const version = "0.177.3";
+for (const version of ["0.177.3", "0.180.0"]) test(`${version} Full Access confirmation owns input even above a ready composer`, async () => {
   const runtime = { pid: 901, agentVersion: version };
   const adapter = createCodexTerminalAgentAdapter();
   const rule = "─".repeat(200);
@@ -240,14 +239,14 @@ test("Codex tabbed /status resolves the running version and original thread befo
   ].join("\n"));
   const frame = (text: string) => text.split("\n").slice(2).join("\n").replace("GPT-6-Astra high", "GPT-6.3-Astra low");
   const popup = frame(CODEX_FULLSCREEN_STATUS_POPUP);
-  for (const version of ["0.175.0", "0.177.3", "0.177.4"]) {
+  for (const version of ["0.175.0", "0.177.3", "0.180.0", "0.177.4"]) {
     const runtime = { pid: 901, agentVersion: version };
     const f = await codexFullscreenFixture(popup, popup, frame(CODEX_FULLSCREEN_IDLE), report(version));
     const proof = await f.service.submitCodexStatusProbe(f.control, version, { runtime });
     assert.equal(proof.tabbedStatus?.nativeThreadId, id);
     assert.equal(proof.tabbedStatus?.observedAgentVersion, version);
     assert.deepEqual(f.events, ["text:/status", "keys:C-m", "keys:Right", "keys:Right", "keys:Escape"]);
-    if (version === "0.177.3") {
+    if (version === "0.177.3" || version === "0.180.0") {
       const before = frame(CODEX_FULLSCREEN_IDLE).replace("\x1b[1m›\x1b[0m ", "\x1b[0m\x1b[1m›\x1b[0m \x1b[0m");
       const after = before.replace("›\x1b[0m ", "› ");
       assert.notEqual(exactCodexReadyStyledComposerCapture(before, version)?.digest,

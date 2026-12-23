@@ -19,7 +19,7 @@ export type CodexPermissionSurface =
 
 const CENTERED_CONFIRMATION_VERSIONS = new Set([
   "0.162.1", "0.164.0", "0.165.0", "0.166.0", "0.167.0", "0.169.0",
-  "0.170.0", "0.171.0", "0.173.0", "0.175.0", "0.177.3"
+  "0.170.0", "0.171.0", "0.173.0", "0.175.0", "0.177.3", "0.180.0"
 ]);
 const PICKER_TITLE = "Update Model Permissions";
 const CONFIRM_TITLE = "Enable full access?";

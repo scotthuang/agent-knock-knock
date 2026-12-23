@@ -69,6 +69,7 @@ export const CODEX_NATIVE_STATUS_POPUP_BY_PROFILE: Readonly<
   "codex-tui-0.173.0": CODEX_FULLSCREEN_STATUS_POPUP_ROWS,
   "codex-tui-0.175.0": CODEX_FULLSCREEN_STATUS_POPUP_ROWS,
   "codex-tui-0.177.3": CODEX_FULLSCREEN_STATUS_POPUP_ROWS,
+  "codex-tui-0.180.0": CODEX_FULLSCREEN_STATUS_POPUP_ROWS,
   "codex-tui-generic-v1": CODEX_CLASSIC_STATUS_POPUP_ROWS
 };
 
@@ -107,6 +108,7 @@ export const CODEX_NATIVE_STATUS_MIN_VIEWPORT_BY_PROFILE: Readonly<
   "codex-tui-0.173.0": 80,
   "codex-tui-0.175.0": 80,
   "codex-tui-0.177.3": 80,
+  "codex-tui-0.180.0": 80,
   "codex-tui-generic-v1": 80
 };
 
