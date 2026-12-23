@@ -1,0 +1,179 @@
+{
+  "schema": "akk-codex-compatibility-evidence/v1",
+  "recorded_on": "2026-12-23",
+  "platform": "macOS arm64",
+  "setup": "Real Codex TUI --remote and app-server binaries, private Unix sockets, disposable tmux and separate homes, workspaces and stores. A deterministic loopback Responses fixture provided text and tool requests. Each version pair lists frontend first.",
+  "protocol": {
+    "command": "codex app-server generate-ts --experimental --out <isolated-directory>",
+    "comparison": {
+      "from": "0.177.3",
+      "to": "0.180.0",
+      "old_files": 998,
+      "new_files": 1040,
+      "common_files_changed": 30,
+      "added": 43,
+      "removed": 1
+    },
+    "byte_identical_binding_files": [
+      "CommandExecutionRequestApprovalResponse",
+      "FileChangeRequestApprovalParams",
+      "FileChangeRequestApprovalResponse",
+      "ToolRequestUserInputParams",
+      "ToolRequestUserInputResponse",
+      "ThreadLoadedListParams",
+      "ThreadLoadedListResponse",
+      "TurnStartResponse",
+      "AgentMessageDisplay",
+      "ThreadSettingsUpdateParams"
+    ],
+    "changes": [
+      "ThreadListTurn replaces ThreadTurnsListTurn. List calls support optional deferred images. AKK uses the default response and identifies turns by native turn.id.",
+      "Command approval now documents distinct approvalId values for sandbox retries sharing an itemId. AKK already includes approvalId when present."
+    ],
+    "schema_diff_sha256": "f43e2d59af7e33a595b5da658e6575c1f0bd48e860d6cbbcc85e9451b0f98c95"
+  },
+  "native_runtime": {
+    "version_pair": [
+      "0.180.0",
+      "0.180.0"
+    ],
+    "native_list_exact_loaded_thread": true,
+    "initial_history_materialized": false,
+    "first_send": {
+      "transport": "codex_backend",
+      "submission": "verified",
+      "acceptance": "proven",
+      "active_public_progress_exact_turn": true,
+      "task": "completed",
+      "fixed_reply_matched": true,
+      "same_request_watch_and_turn_reused": true,
+      "native_turns_after_repeat": 1,
+      "local_settled_receipts": 1
+    },
+    "command_approval": {
+      "decision": "approve once",
+      "pending_before_write": true,
+      "fixture_writes_after_repeat": 1,
+      "native_response_attempts": 1
+    },
+    "question": {
+      "native_plan_turn_setup": true,
+      "akk_watch_reported_typed_question": true,
+      "single_choice_answer": "Alpha",
+      "final_contains_selection": true,
+      "native_response_attempts_after_repeat": 1
+    },
+    "permissions": {
+      "scope": "test thread",
+      "verified": [
+        "default",
+        "read-only"
+      ],
+      "restored": "read-only"
+    },
+    "after_three_native_turns": {
+      "originalTaskWatches": 3,
+      "distinctNativeTurns": 3,
+      "exactTerminalOutcomes": 3,
+      "distinctLocalSettledReceipts": 3,
+      "noExternalDelivery": true
+    },
+    "turn_metadata": {
+      "turns_read": 3,
+      "clientTurnId_null": 3,
+      "userMessage_clientId_present": 3,
+      "full_view_metadata_null": 3,
+      "summary_metadata_records_descending": [
+        0,
+        1,
+        1
+      ]
+    },
+    "receipts_sha256": "be359f532d1bdb75dc7ddbe0b848c7acbc44c0449b0b065f2b1e86c67e485b37"
+  },
+  "mixed_runtime": {
+    "version_pair": [
+      "0.180.0",
+      "0.179.0"
+    ],
+    "native_list_exact_loaded_thread": true,
+    "initial_history_materialized": false,
+    "first_send": {
+      "transport": "codex_backend",
+      "submission": "verified",
+      "acceptance": "proven",
+      "active_public_progress_exact_turn": true,
+      "task": "completed",
+      "fixed_reply_matched": true,
+      "same_request_watch_and_turn_reused": true,
+      "native_turns_after_repeat": 1,
+      "local_settled_receipts": 1
+    },
+    "command_approval": {
+      "decision": "approve once",
+      "pending_before_write": true,
+      "fixture_writes_after_repeat": 1,
+      "native_response_attempts": 1
+    },
+    "question": {
+      "native_plan_turn_setup": true,
+      "akk_watch_reported_typed_question": true,
+      "single_choice_answer": "Alpha",
+      "final_contains_selection": true,
+      "native_response_attempts_after_repeat": 1
+    },
+    "permissions": {
+      "scope": "test thread",
+      "verified": [
+        "default",
+        "read-only"
+      ],
+      "restored": "read-only"
+    },
+    "after_three_native_turns": {
+      "originalTaskWatches": 3,
+      "distinctNativeTurns": 3,
+      "exactTerminalOutcomes": 3,
+      "distinctLocalSettledReceipts": 3,
+      "noExternalDelivery": true
+    },
+    "turn_metadata": {
+      "turns_read": 3,
+      "clientTurnId_null": 3,
+      "userMessage_clientId_present": 3,
+      "full_view_metadata_null": 3,
+      "summary_metadata_records_descending": [
+        0,
+        1,
+        1
+      ]
+    },
+    "receipts_sha256": "af19d66cd76ad1f87060ab890924f1cdfc0cef0d5f9fd667bff3a577bc1b8cba"
+  },
+  "older_pair": {
+    "version_pair": [
+      "0.177.3",
+      "0.177.3"
+    ],
+    "native_list_exact_loaded_thread": true,
+    "initial_history_materialized": false,
+    "first_send": {
+      "transport": "codex_backend",
+      "submission": "verified",
+      "acceptance": "proven",
+      "active_public_progress_exact_turn": true,
+      "task": "completed",
+      "fixed_reply_matched": true,
+      "same_request_watch_and_turn_reused": true,
+      "native_turns_after_repeat": 1,
+      "local_settled_receipts": 1
+    },
+    "receipts_sha256": "5e2c76f3f79b90a87dc33027456647fe61dcd3299a887dd38428454cba927749"
+  },
+  "limits": [
+    "AKK used the native conversation selector and in-process Watch reconciliation with a local callback receiver. This does not test physical alias authority, a detached monitor, hosted model, Gateway or external delivery.",
+    "Plan mode was requested directly through the native turn/start method to set up a blocking question. AKK attached the Watch and responded using the typed interaction action.",
+    "File approval, sandbox retries, async questions, Desktop and deferred images were not exercised in this backend run."
+  ],
+  "digest_definition": "Per-pair SHA-256 of the sorted JSON map of raw local receipt names to SHA-256 digests, including local callback receipts. Private raw records are excluded."
+}

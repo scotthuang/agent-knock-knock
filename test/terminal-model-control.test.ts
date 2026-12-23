@@ -164,6 +164,48 @@ test("0.177.3 identifies Astra in the new catalog without guessing hidden rows o
   });
 });
 
+test("0.180.0 maps spaced TUI labels to native slugs only in a verified frame", () => {
+  const plan = planTerminalModelControl(probeTerminalModelControl("codex", "0.180.0"));
+  const screen = [
+    "  Select Model and Effort", "",
+    "› 1. GPT-6.3 Astra (current)  Current session.",
+    "  2. GPT-6.2 Sol              Fast model.",
+    "  3. GPT-6.2 Astra            Previous model.",
+    "  4. GPT-6.1 Terra            Vision model.",
+    "  5. GPT-6.1 Sol              Previous model.",
+    "  6. GPT-6 Astra              Older model.",
+    "  7. GPT-6 Sol                Legacy model.",
+    "  8. GPT-6 Luna               Smaller model.",
+    "↓", "  enter select · esc back"
+  ].join("\n");
+  const picker = observeTerminalModelControl(plan, screen);
+  assert.equal(picker.state, "codex_model_picker");
+  if (picker.state !== "codex_model_picker") return;
+  assert.equal(picker.currentModel, "gpt-6.3-astra");
+  assert.deepEqual(modelControlSelectModelKeys(picker, "gpt-6.2-sol"), ["Down", "C-m"]);
+  assert.throws(() => modelControlSelectModelKeys(picker, "gpt-5.6-terra"), /absent/);
+  for (const other of ["GPT-6.2 Sol Preview", "GPT-6.2 Other", "GPT-6.3-Astra"]) {
+    assert.equal(observeTerminalModelControl(plan, screen.replace("GPT-6.2 Sol", other)).state, "ambiguous");
+  }
+  const older = planTerminalModelControl(probeTerminalModelControl("codex", "0.177.3"));
+  assert.equal(observeTerminalModelControl(older, screen).state, "ambiguous");
+  const effort = ["  Select Reasoning Level for GPT-6.3 Astra", "",
+    "› 1. Low (default) (current)  Fast", "  2. Medium                   Balanced",
+    "  3. High                     Complex", "  4. Extra high               Deep",
+    "  5. Persistent               Long tasks", "  6. More reasoning…          More",
+    "  enter default · s session · esc back"].join("\n");
+  const observed = observeTerminalModelControl(plan, effort);
+  assert.equal(observed.state, "codex_reasoning_picker");
+  if (observed.state === "codex_reasoning_picker") assert.equal(observed.model, "gpt-6.3-astra");
+  const rule = "─".repeat(80);
+  const ready = [rule, "\x1b[1m›\x1b[0m \x1b[2mAsk Codex to do anything\x1b[0m", rule,
+    "  GPT-6.1 Sol low · /repo", "  ← for agents · ? for shortcuts"].join("\n");
+  assert.deepEqual(observeCodexIdleModel(ready, plan), {
+    model: "gpt-6.1-sol", reasoningEffort: "low", planMode: false
+  });
+  assert.equal(observeCodexIdleModel(ready.replace("GPT-6.1 Sol", "GPT-6.1 Other"), plan), undefined);
+});
+
 test("0.165 native Terra display label keeps exact slug and dynamic model positions", () => {
   const plan = planTerminalModelControl(probeTerminalModelControl("codex", "0.165.0"));
   for (const labels of [
@@ -204,7 +246,7 @@ test("0.165 native Terra display label keeps exact slug and dynamic model positi
   assert.equal(observeCodexIdleModel(ready.replace("GPT-6.1 Terra", "GPT-6.1 Sol"), plan), undefined);
 });
 
-for (const version of ["0.162.1", "0.164.0", "0.165.0", "0.166.0", "0.167.0", "0.169.0", "0.170.0", "0.171.0", "0.173.0", "0.175.0", "0.177.3"]) test(`${version} model catalog without default badges retains current model and exact footer`, () => {
+for (const version of ["0.162.1", "0.164.0", "0.165.0", "0.166.0", "0.167.0", "0.169.0", "0.170.0", "0.171.0", "0.173.0", "0.175.0", "0.177.3", "0.180.0"]) test(`${version} model catalog without default badges retains current model and exact footer`, () => {
   const plan = planTerminalModelControl(probeTerminalModelControl("codex", version));
   const screen = [
     "  Select Model and Effort", "",
@@ -225,7 +267,7 @@ for (const version of ["0.162.1", "0.164.0", "0.165.0", "0.166.0", "0.167.0", "0
   ]) assert.equal(observeTerminalModelControl(plan, changed).state, "ambiguous");
 });
 
-for (const version of ["0.158.0", "0.159.0", "0.159.2", "0.159.3", "0.160.0", "0.162.1", "0.164.0", "0.165.0", "0.166.0", "0.167.0", "0.169.0", "0.170.0", "0.171.0", "0.173.0", "0.175.0", "0.177.3"]) {
+for (const version of ["0.158.0", "0.159.0", "0.159.2", "0.159.3", "0.160.0", "0.162.1", "0.164.0", "0.165.0", "0.166.0", "0.167.0", "0.169.0", "0.170.0", "0.171.0", "0.173.0", "0.175.0", "0.177.3", "0.180.0"]) {
   test(`Codex ${version} native display names and compact scope footers retain canonical model ids`, async () => {
     const native = new FakeModelTerminal("codex", {
       currentModel: "gpt-5.2", currentEffort: "high",
@@ -251,7 +293,7 @@ for (const version of ["0.158.0", "0.159.0", "0.159.2", "0.159.3", "0.160.0", "0
   });
 }
 
-for (const version of ["0.158.0", "0.159.0", "0.159.2", "0.159.3", "0.160.0", "0.162.1", "0.164.0", "0.165.0", "0.166.0", "0.167.0", "0.169.0", "0.170.0", "0.171.0", "0.173.0", "0.175.0", "0.177.3"]) {
+for (const version of ["0.158.0", "0.159.0", "0.159.2", "0.159.3", "0.160.0", "0.162.1", "0.164.0", "0.165.0", "0.166.0", "0.167.0", "0.169.0", "0.170.0", "0.171.0", "0.173.0", "0.175.0", "0.177.3", "0.180.0"]) {
   test(`Codex ${version} picker parser refuses changed or contradictory footer scope`, () => {
     const advanced = [
       "  Advanced Reasoning", "  ⚠ Consumes usage limits faster", "",
@@ -1702,7 +1744,7 @@ class FakeModelTerminal {
 }
 
 
-for (const version of ["0.164.0", "0.165.0", "0.166.0", "0.167.0", "0.169.0", "0.170.0", "0.171.0", "0.173.0", "0.175.0", "0.177.3"]) test(`${version} single-line footer reads explicit effort but never treats default as low`, () => {
+for (const version of ["0.164.0", "0.165.0", "0.166.0", "0.167.0", "0.169.0", "0.170.0", "0.171.0", "0.173.0", "0.175.0", "0.177.3", "0.180.0"]) test(`${version} single-line footer reads explicit effort but never treats default as low`, () => {
   const plan = planTerminalModelControl(probeTerminalModelControl("codex", version));
   const ready = "› Ask Codex to do anything\n\n  GPT-6.1-Sol high · /repo";
   assert.deepEqual(observeCodexIdleModel(ready, plan), {

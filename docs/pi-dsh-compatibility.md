@@ -1,5 +1,9 @@
 # Pi and DeepSeek Harness connector compatibility
 
+## Codex CLI 0.180.0 — core 0.16.33
+
+Pi `0.1.0-poc.41` and DeepSeek Harness `0.1.0-rc.47` pin core `0.16.33` on npm `next`. Both inherit the [Codex CLI 0.180.0 terminal and shared backend changes](./codex-0.180.0-compatibility.md). Connector Host requirements and the separate DSH recommendation are unchanged.
+
 ## Claude Code 2.1.331 scheduled Bash completion — core 0.16.32
 
 Pi `0.1.0-poc.40` and DeepSeek Harness `0.1.0-rc.46` on npm `next` pin core `0.16.32`. Both inherit the [managed terminal completion policy](./managed-task-result-delivery.md#completion-and-subsequent-messages) for background commands with an explicit wakeup. Host requirements and the recommended DSH version are unchanged.

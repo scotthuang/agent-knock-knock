@@ -1,6 +1,7 @@
 import type {
   ExecutorKind
 } from "./executors.js";
+import { captureCodexFullscreenComposerFrame } from "./codex-fullscreen-composer-proof.js";
 import { isValidClaudeSemanticVersion } from "./claude-lifecycle-compatibility.js";
 
 /**
@@ -29,6 +30,7 @@ export const TERMINAL_MODEL_CONTROL_PROFILE_IDS = Object.freeze({
   codex01730: "codex-model-control-0.173.0",
   codex01750: "codex-model-control-0.175.0",
   codex01773: "codex-model-control-0.177.3",
+  codex01800: "codex-model-control-0.180.0",
   claude: "claude-model-control-2.1.266",
   claude21285: "claude-model-control-2.1.285"
 } as const);
@@ -97,7 +99,8 @@ export const CODEX_MODEL_CONTROL_AGENT_VERSIONS = Object.freeze([
   "0.171.0",
   "0.173.0",
   "0.175.0",
-  "0.177.3"
+  "0.177.3",
+  "0.180.0"
 ] as const);
 export type CodexModelControlAgentVersion =
   typeof CODEX_MODEL_CONTROL_AGENT_VERSIONS[number];
@@ -213,7 +216,8 @@ const MODEL_CONTROL_PROFILES: readonly TerminalModelControlProfile[] =
       ["0.171.0", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01710],
       ["0.173.0", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01730],
       ["0.175.0", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01750],
-      ["0.177.3", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01773]
+      ["0.177.3", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01773],
+      ["0.180.0", TERMINAL_MODEL_CONTROL_PROFILE_IDS.codex01800]
     ] as const).map(([agentVersion, behaviorProfile]) => Object.freeze({
       agent: "codex" as const,
       agentVersion,
@@ -228,7 +232,7 @@ const MODEL_CONTROL_PROFILES: readonly TerminalModelControlProfile[] =
       supportsZeroRolloutPhysicalAuthority: true,
       supportsResidualContinuation: true,
       supportsResidualRepair: true,
-      slashCompletionRows: Object.freeze([
+      slashCompletionRows: Object.freeze(agentVersion === "0.180.0" ? [] : [
         "› /model  choose what model and reasoning effort to use"
       ]),
       allowsStyledSlashPopupWithoutViewportPaint: true,
@@ -343,9 +347,17 @@ export function isTerminalModelControlPlanForAgent(
 }
 
 export function terminalModelControlSlashCompletionRows(
-  plan: TerminalModelControlPlan
+  plan: TerminalModelControlPlan,
+  screen?: string
 ): readonly string[] {
-  return terminalModelControlProfileForPlan(plan)?.slashCompletionRows ?? [];
+  const profile = terminalModelControlProfileForPlan(plan);
+  if (profile?.agentVersion !== "0.180.0" || !screen) return profile?.slashCompletionRows ?? [];
+  // Bind the dynamic description to this frame's validated footer. The caller
+  // still verifies the exact styled selection, composer and capture digest.
+  const frame = captureCodexFullscreenComposerFrame(screen, profile.agentVersion);
+  const footer = frame?.plainLines[frame.footerIndex];
+  const label = footer && /^  ([^·]+) (?:default|low|medium|high|xhigh|max|ultra)(?: fast)? · /u.exec(footer)?.[1];
+  return label ? [`› /model  ${label} · choose model and reasoning effort`] : [];
 }
 
 export function terminalModelControlAllowsStyledSlashPopupWithoutViewportPaint(

@@ -77,11 +77,11 @@ export function observeCodexIdleModel(screen: string, plan?: TerminalModelContro
     ? frame && (frame.hasShortcutFooter || frame.hasContextFooter) ? frame.plainLines[frame.footerIndex] : undefined
     : lines.at(-1);
   const match = footer
-    ? /^\s{2,}(GPT-6\.1 Terra|[A-Za-z0-9][A-Za-z0-9._:/+\-]{0,127})\s+(low|medium|high|xhigh|max|ultra)(?:\s+fast)?(?:\s+·.*|\s+Plan mode(?:\s+\([^)]*\))?)?\s*$/u
+    ? /^\s{2,}(GPT-\d+(?:\.\d+)? [A-Za-z]+|[A-Za-z0-9][A-Za-z0-9._:/+\-]{0,127})\s+(low|medium|high|xhigh|max|ultra)(?:\s+fast)?(?:\s+·.*|\s+Plan mode(?:\s+\([^)]*\))?)?\s*$/u
       .exec(footer)
     : undefined;
   if (!match || !isTerminalModelReasoningEffort(match[2])) return undefined;
-  const model = codexSemanticModelLabel(match[1]!, modern);
+  const model = codexSemanticModelLabel(match[1]!, modern, version);
   if (!model) return undefined;
   return {
     model,
@@ -354,7 +354,7 @@ export function observeCodexModelControl(
     line.trim() === "Select Model and Effort"
   );
   const reasoningHeader = lastIndex(lines, (line) =>
-    /^\s*Select Reasoning Level for (?:GPT-6\.1 Terra|\S+)\s*$/u.test(line)
+    /^\s*Select Reasoning Level for (?:GPT-\d+(?:\.\d+)? [A-Za-z]+|\S+)\s*$/u.test(line)
   );
   const advancedHeader = lastIndex(lines, (line) =>
     line.trim() === "Advanced Reasoning"
@@ -368,7 +368,8 @@ export function observeCodexModelControl(
   if (latest < 0) {
     return { state: "none", fingerprint, reason: "no current Codex model picker is visible" };
   }
-  const modern = isCodexPaginatedVersion(terminalModelControlProfileForPlan(plan)?.agentVersion);
+  const version = terminalModelControlProfileForPlan(plan)?.agentVersion;
+  const modern = isCodexPaginatedVersion(version);
   const region = currentPickerRegion(lines, latest, modern);
   if (!region) {
     return {
@@ -396,7 +397,7 @@ export function observeCodexModelControl(
     return { state: "codex_entry_model_picker", fingerprint, ...parsedEntry };
   }
   if (latest === modelHeader) {
-    const parsedRows = parseCodexModelRows(region, modern);
+    const parsedRows = parseCodexModelRows(region, modern, version);
     if (!parsedRows || modern && ![
       "enter select · esc back", "enter default · s session · esc back"
     ].includes(region.at(-1)!.trim())) {
@@ -405,10 +406,10 @@ export function observeCodexModelControl(
     return { state: "codex_model_picker", fingerprint, ...parsedRows };
   }
   if (latest === reasoningHeader) {
-    const modelLabel = /^\s*Select Reasoning Level for (GPT-6\.1 Terra|\S+)\s*$/u.exec(
+    const modelLabel = /^\s*Select Reasoning Level for (GPT-\d+(?:\.\d+)? [A-Za-z]+|\S+)\s*$/u.exec(
       region[0] ?? ""
     )?.[1];
-    const model = modelLabel && codexSemanticModelLabel(modelLabel, modern);
+    const model = modelLabel && codexSemanticModelLabel(modelLabel, modern, version);
     const parsedRows = parseCodexEffortRows(region, false);
     if (!model || !parsedRows || modern &&
         !codexFullscreenEffortFooterMatches(region, parsedRows.rows[parsedRows.selectedIndex]!)) {
@@ -581,17 +582,33 @@ export function observeClaudeModelControl(
   };
 }
 
-export function codexSemanticModelLabel(label: string, fullscreen: boolean): string | undefined {
+// 0.180 renders these aliases for native model/list IDs in the footer and both pickers.
+// Unknown aliases and rows outside the visible numbered range never grant navigation.
+const CODEX_0180_LABELS = new Map([
+  ["GPT-6.3 Astra", "gpt-6.3-astra"],
+  ["GPT-6.2 Sol", "gpt-6.2-sol"],
+  ["GPT-6.2 Astra", "gpt-6.2-astra"],
+  ["GPT-6.1 Sol", "gpt-6.1-sol"],
+  ["GPT-6 Astra", "gpt-6-astra"],
+  ["GPT-6 Sol", "gpt-6-sol"],
+  ["GPT-6 Luna", "gpt-6-luna"],
+  ["GPT-5.6 Sol", "gpt-5.6-sol"],
+  ["GPT-5.6 Terra", "gpt-5.6-terra"],
+  ["GPT-5.6 Luna", "gpt-5.6-luna"]
+]);
+
+export function codexSemanticModelLabel(label: string, fullscreen: boolean, version?: string): string | undefined {
   // Exact displayName/model pair verified by the native model/list response.
   // Do not derive unknown spaced labels by replacing spaces with hyphens.
   if (fullscreen && label === "GPT-6.1 Terra") return "gpt-6.1-terra";
+  if (fullscreen && version === "0.180.0" && label.includes(" ")) return CODEX_0180_LABELS.get(label);
   if (/^[a-z0-9][a-z0-9._:/+\-]*$/u.test(label)) return label;
   return fullscreen && /^GPT-[A-Za-z0-9][A-Za-z0-9._-]*$/u.test(label)
     ? label.toLowerCase()
     : undefined;
 }
 
-export function parseCodexModelRows(region: readonly string[], fullscreen = false): {
+export function parseCodexModelRows(region: readonly string[], fullscreen = false, version?: string): {
   rows: readonly ModelRow[];
   selectedIndex: number;
   currentNativeIndex: number;
@@ -599,10 +616,10 @@ export function parseCodexModelRows(region: readonly string[], fullscreen = fals
 } | undefined {
   const rows: ModelRow[] = [];
   for (const line of region.slice(1, -1)) {
-    const match = /^\s*(›\s*)?(\d+)\.\s+(GPT-6\.1 Terra|[A-Za-z0-9][A-Za-z0-9._:/+\-]*)(?:\s+((?:\((?:current|default)\)\s*){1,2}))?(?:\s{2,}.*)?$/u
+    const match = /^\s*(›\s*)?(\d+)\.\s+(GPT-\d+(?:\.\d+)? [A-Za-z]+|[A-Za-z0-9][A-Za-z0-9._:/+\-]*)(?:\s+((?:\((?:current|default)\)\s*){1,2}))?(?:\s{2,}.*)?$/u
       .exec(line);
     if (!match) continue;
-    const id = codexSemanticModelLabel(match[3]!, fullscreen);
+    const id = codexSemanticModelLabel(match[3]!, fullscreen, version);
     if (!id) return undefined;
     const flags = match[4] ?? "";
     rows.push({

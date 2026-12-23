@@ -1,0 +1,205 @@
+{
+  "schema": "akk-codex-compatibility-evidence/v1",
+  "recorded_on": "2026-12-23",
+  "platform": "macOS arm64",
+  "scope": "Generated protocol comparison only. No runtime behavior inferred from a method name or a matching TypeScript declaration.",
+  "protocol": {
+    "from": "0.177.3",
+    "to": "0.180.0",
+    "commands": [
+      "codex app-server generate-ts [--experimental] --out <isolated-directory>",
+      "codex app-server generate-json-schema [--experimental] --out <isolated-directory>"
+    ],
+    "standard": {
+      "files": [
+        817,
+        849
+      ],
+      "added": 32,
+      "removed": [],
+      "modified": 20,
+      "ClientRequest": {
+        "ts_count": [
+          113,
+          114
+        ],
+        "json_schema_count": [
+          110,
+          111
+        ],
+        "added": [
+          "account/organizationMessages/dismiss"
+        ],
+        "removed": []
+      },
+      "ServerRequest": {
+        "ts_count": [
+          10,
+          10
+        ],
+        "json_schema_count": [
+          10,
+          10
+        ],
+        "added": [],
+        "removed": []
+      },
+      "ServerNotification": {
+        "ts_count": [
+          90,
+          90
+        ],
+        "json_schema_count": [
+          88,
+          88
+        ],
+        "added": [],
+        "removed": []
+      },
+      "ClientNotification": {
+        "ts_count": [
+          1,
+          1
+        ],
+        "json_schema_count": [
+          1,
+          1
+        ],
+        "added": [],
+        "removed": []
+      }
+    },
+    "experimental": {
+      "files": [
+        998,
+        1040
+      ],
+      "added": 43,
+      "removed": [
+        "v2/ThreadTurnsListTurn.ts"
+      ],
+      "modified": 30,
+      "ClientRequest": {
+        "ts_count": [
+          197,
+          200
+        ],
+        "json_schema_count": [
+          194,
+          197
+        ],
+        "added": [
+          "account/organizationMessages/dismiss",
+          "accountSession/add",
+          "thread/images/read"
+        ],
+        "removed": []
+      },
+      "ServerRequest": {
+        "ts_count": [
+          10,
+          10
+        ],
+        "json_schema_count": [
+          10,
+          10
+        ],
+        "added": [],
+        "removed": []
+      },
+      "ServerNotification": {
+        "ts_count": [
+          90,
+          90
+        ],
+        "json_schema_count": [
+          88,
+          88
+        ],
+        "added": [],
+        "removed": []
+      },
+      "ClientNotification": {
+        "ts_count": [
+          1,
+          1
+        ],
+        "json_schema_count": [
+          1,
+          1
+        ],
+        "added": [],
+        "removed": []
+      },
+      "selected_identical_v2_bindings": [
+        "AgentMessageDisplay",
+        "AgentMessageModeration",
+        "ThreadQueueAddParams",
+        "ThreadQueueAddResponse",
+        "ThreadQueueListParams",
+        "ThreadQueueListResponse",
+        "ThreadLoadedListParams",
+        "ThreadLoadedListResponse",
+        "ThreadReadParams",
+        "TurnStartResponse",
+        "TurnSteerParams",
+        "CommandExecutionRequestApprovalResponse",
+        "CommandExecutionApprovalKind",
+        "FileChangeRequestApprovalParams",
+        "FileChangeRequestApprovalResponse",
+        "ToolRequestUserInputParams",
+        "ToolRequestUserInputResponse",
+        "ThreadSettingsUpdateParams",
+        "ThreadSettingsUpdateResponse"
+      ],
+      "checked_requests_with_unchanged_top_level_required_params": [
+        "initialize",
+        "project/list",
+        "project/read",
+        "thread/items/list",
+        "thread/loaded/list",
+        "thread/name/set",
+        "thread/queue/add",
+        "thread/queue/list",
+        "thread/read",
+        "thread/resume",
+        "thread/settings/update",
+        "thread/start",
+        "thread/turns/list",
+        "thread/unsubscribe",
+        "turn/start",
+        "turn/steer"
+      ],
+      "new_top_level_params": {
+        "thread/items/list": [
+          "deferImages"
+        ],
+        "thread/start": [
+          "isolatedDynamicTools"
+        ],
+        "thread/turns/list": [
+          "deferImages"
+        ]
+      },
+      "new_thread_item_fields": {
+        "agentMessage": [
+          "fileEnvironment"
+        ],
+        "functionCallOutput": [
+          "isSteer",
+          "kind"
+        ]
+      },
+      "v2_schema_bundle_sha256": {
+        "0.177.3": "9834d15442a4640638d08ae874b13c370a64c6f12a7698bf159ae1a191574380",
+        "0.180.0": "76a81ac2946adc6f39acb42473766bb0e76259750551fd9533421df49c7812ba"
+      }
+    },
+    "observations": [
+      "v2/ThreadTurnsListResponse.ts uses ThreadListTurn in place of ThreadTurnsListTurn. Exact id, clientTurnId and page cursors retain their meanings. Optional itemsRevision supports conditional reuse across resume. AKK reads fresh pages.",
+      "v2/ThreadItemsListResponse.ts uses ThreadListEntry. Deferred image references are opt-in. AKK leaves deferImages unset.",
+      "v2/ThreadItem.ts adds nullable fileEnvironment to assistant messages and optional classification fields to functionCallOutput. These fields confer no target or approval authority.",
+      "v2/CommandExecutionRequestApprovalParams.ts documents a sandbox retry retaining itemId with its own opaque approvalId. The schema shape is unchanged. The initial command approval can have a null approvalId."
+    ]
+  }
+}

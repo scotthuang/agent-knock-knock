@@ -1,0 +1,144 @@
+{
+  "schema": "akk-codex-compatibility-evidence/v1",
+  "recorded_on": "2026-12-23",
+  "codex": "0.180.0",
+  "platform": "macOS arm64",
+  "isolation": "Dedicated home, native app-server and terminal processes, deterministic loopback Responses provider",
+  "terminal_hosts": [
+    {
+      "host": "tmux",
+      "host_version": "3.8",
+      "exact_native_inspection_matches_backend_thread": true,
+      "native_status_enter_count": 1,
+      "restored_idle": true,
+      "fallback": {
+        "backend_discovery": "deliberately empty for this call",
+        "transport": "terminal",
+        "task_text_writes": 1,
+        "submit_enters": 1,
+        "receipt": "enter_dispatched",
+        "callback_expected": false,
+        "independent_native_readback": {
+          "new_turns": 1,
+          "status": "completed",
+          "expected_reply": true
+        },
+        "agent_acceptance_on_receipt": "unproven"
+      }
+    },
+    {
+      "host": "herdr",
+      "host_version": "0.9.5",
+      "exact_native_inspection_matches_backend_thread": true,
+      "native_status_enter_count": 1,
+      "restored_idle": true,
+      "fallback": {
+        "backend_discovery": "deliberately empty for this call",
+        "transport": "terminal",
+        "task_text_writes": 1,
+        "submit_enters": 1,
+        "receipt": "enter_dispatched",
+        "callback_expected": false,
+        "independent_native_readback": {
+          "new_turns": 1,
+          "status": "completed",
+          "expected_reply": true
+        },
+        "agent_acceptance_on_receipt": "unproven"
+      }
+    }
+  ],
+  "same_workspace_distinct_threads": true,
+  "composer_replay_on_real_terminal_captures": [
+    {
+      "width": 200,
+      "model": "gpt-6.1-sol",
+      "typedLiteralPlaceholder": false,
+      "state": "exact_empty",
+      "ready": true
+    },
+    {
+      "width": 80,
+      "model": "gpt-6.3-astra",
+      "typedLiteralPlaceholder": false,
+      "state": "exact_empty",
+      "ready": true
+    },
+    {
+      "width": 80,
+      "model": "gpt-6.3-astra",
+      "typedLiteralPlaceholder": true,
+      "state": "exact_draft",
+      "ready": false
+    }
+  ],
+  "untrusted_folder": {
+    "surface": "folder_trust",
+    "activity": "awaiting_approval",
+    "approvalBlocked": true,
+    "approvable": false,
+    "ready": false,
+    "input_attempts": 0
+  },
+  "permission_controls": {
+    "host": "tmux",
+    "operation": "permission-options only",
+    "current": "read_only",
+    "choices": [
+      "ask_for_approval",
+      "approve_for_me",
+      "full_access",
+      "read_only"
+    ],
+    "changed": false
+  },
+  "model_regression": {
+    "existing_popup_matcher": "stopped before Enter with the new model-prefixed completion row",
+    "completion_rows": [
+      "› /model  GPT-6.1 Sol · choose model and reasoning effort",
+      "› /model  GPT-6.3 Astra · choose model and reasoning effort"
+    ],
+    "native_list_example": {
+      "model": "gpt-6.3-astra",
+      "displayName": "GPT-6.3-Astra",
+      "tui": "GPT-6.3 Astra"
+    },
+    "same_visible_picker_capture": {
+      "earlier_parser": "ambiguous",
+      "adapted_parser": "codex_model_picker",
+      "effort": "codex_reasoning_picker"
+    }
+  },
+  "limitations": [
+    "Development builds during 0.180.0 adaptation, not a packaged release. Physical Send exercised before the model-only changes.",
+    "One key submission and one exact completed turn per terminal, not a count of model HTTP calls.",
+    "No remote model, real account, user session, outbound callback or permission change."
+  ],
+  "model_controls": {
+    "host": "tmux",
+    "width": 80,
+    "model": "gpt-6.3-astra",
+    "visible_and_catalog_verified_rows": 8,
+    "original_effort": "low",
+    "verified_efforts": [
+      "low",
+      "medium",
+      "low"
+    ],
+    "scope": "Disposable fixture home only"
+  },
+  "cross_model": {
+    "width": 200,
+    "host": "tmux",
+    "before": {
+      "model": "gpt-6.1-sol",
+      "reasoning_effort": "low"
+    },
+    "effective": {
+      "model": "gpt-6.3-astra",
+      "reasoning_effort": "low"
+    },
+    "outcome": "changed",
+    "scope": "Separate disposable fixture home only"
+  }
+}
