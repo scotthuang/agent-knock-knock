@@ -1,5 +1,9 @@
 # Pi and DeepSeek Harness connector compatibility
 
+## Claude Code 2.1.331 terminal controls — core 0.16.34
+
+Pi `0.1.0-poc.42` and DeepSeek Harness `0.1.0-rc.48` on npm `next` pin core `0.16.34`. Both inherit [Claude terminal status and session-only model selection](./claude-cli-direct.md#claude-code-21331-terminal-controls). Host requirements are unchanged.
+
 ## Codex CLI 0.180.0 — core 0.16.33
 
 Pi `0.1.0-poc.41` and DeepSeek Harness `0.1.0-rc.47` pin core `0.16.33` on npm `next`. Both inherit the [Codex CLI 0.180.0 terminal and shared backend changes](./codex-0.180.0-compatibility.md). Connector Host requirements and the separate DSH recommendation are unchanged.
