@@ -36,12 +36,12 @@ test("all pinned AKK schemas pass the shared supported DSH validator", async () 
       () => adapter.verifyCapabilityHandshake(`${document}drift`, registeredNames),
       /capability handshake/u,
     );
-    // Compared with 0.16.22, only Send changes: original-thread queue guidance,
-    // an optional request identity and an optional strict empty-queue condition.
+    // Since 0.16.33 only native_inspect's inspection description changed.
+    // It now lists Claude Code 2.1.331. All 27 input contracts are unchanged.
     assert.equal(adapter.tools.length, 27);
     assert.equal(
       catalogDigest(adapter),
-      "fd7b48a382f0983b513fec0eae48f40fb48cc762a8a0a4c5af17988d7a649438"
+      "274f3f277aa2a2b560e7bf4bf54ce5463e8e3402fc8bf5302bf507b41cb93af6"
     );
     for (const tool of adapter.tools) {
       const discovery = adaptHostToolInputSchema(

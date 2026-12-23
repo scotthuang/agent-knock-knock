@@ -7,7 +7,8 @@ export const CLAUDE_NATIVE_QUESTIONNAIRE_PROFILES: Readonly<
   "2.1.263": "claude-code/2.1.263/ask-user-question-v1",
   "2.1.266": "claude-code/2.1.266/ask-user-question-v1",
   "2.1.267": "claude-code/2.1.267/ask-user-question-v1",
-  "2.1.285": "claude-code/2.1.285/ask-user-question-v1"
+  "2.1.285": "claude-code/2.1.285/ask-user-question-v1",
+  "2.1.331": "claude-code/2.1.331/ask-user-question-v1"
 });
 
 export const CODEX_NATIVE_QUESTIONNAIRE_PROFILES: Readonly<

@@ -10,6 +10,7 @@ import {
 } from "./codex-fullscreen-composer-proof.js";
 import {
   isTerminalModelControlPlanForAgent,
+  TERMINAL_MODEL_CONTROL_PROFILE_IDS,
   terminalModelControlProfileForPlan,
   type TerminalModelControlPlan
 } from "./terminal-model-control-profile.js";
@@ -101,7 +102,7 @@ export function observeTerminalModelControl(
   const normalized = stripAnsi(screen).replace(/\r\n?/gu, "\n");
   return isTerminalModelControlPlanForAgent(plan, "codex")
     ? observeCodexModelControl(normalized, plan)
-    : observeClaudeModelControl(normalized);
+    : observeClaudeModelControl(normalized, plan);
 }
 
 export function modelControlMoveKeys(
@@ -468,8 +469,10 @@ export function observeCodexModelControl(
 }
 
 export function observeClaudeModelControl(
-  screen: string
+  screen: string,
+  plan?: TerminalModelControlPlan
 ): TerminalModelControlObservation {
+  const modern = plan?.behaviorProfile === TERMINAL_MODEL_CONTROL_PROFILE_IDS.claude21331;
   const lines = terminalTailLines(screen);
   const fingerprint = screenFingerprint(lines);
   const headerIndex = lastIndex(lines, (line) =>
@@ -485,14 +488,20 @@ export function observeClaudeModelControl(
     return { state: "ambiguous", fingerprint, reason: "the Claude model picker is not anchored to its top border" };
   }
   const region = lines.slice(headerIndex);
-  const footerIndex = region.findIndex((line) =>
-    /^\s*Enter to set as default\s+·\s+s to use this session only\s+·\s+Esc to cancel\s*$/u
-      .test(line)
-  );
+  const footer = modern
+    ? /^\s*s to use this session only · Enter to save · Esc to cancel\s*$/u
+    : /^\s*Enter to set as default\s+·\s+s to use this session only\s+·\s+Esc to cancel\s*$/u;
+  const footerIndex = region.findIndex(line => footer.test(line));
   if (footerIndex < 0 || region.slice(footerIndex + 1).some((line) => line.trim())) {
     return { state: "ambiguous", fingerprint, reason: "the current Claude model picker footer is incomplete" };
   }
   const picker = region.slice(0, footerIndex + 1);
+  if (modern && (
+    picker[1]?.trim() !== "Your pick is the default for new sessions. For other models, use --model." ||
+    picker.slice(2, -1).some(line => /^\s*[↑↓] \d+ more|Enter to |s to use this session/u.test(line))
+  )) {
+    return { state: "ambiguous", fingerprint, reason: "the Claude model picker is clipped or its scope is unclear" };
+  }
   const rows: ModelRow[] = [];
   const nativeRows: Array<{
     nativeIndex: number;
@@ -522,6 +531,15 @@ export function observeClaudeModelControl(
       nativeRows.some((row, index) => row.nativeIndex !== index)) {
     return { state: "ambiguous", fingerprint, reason: "the Claude model numbering is not exact" };
   }
+  const modelId = (row: typeof nativeRows[number]) => {
+    // Preserve the wrapper's explicit custom model instead of inferring an
+    // Anthropic family. Brackets are outside the public model ID grammar.
+    if (modern && row.description === "Custom model" &&
+        /^claude-glm-\d+\.\d+(?:\[1m\])?$/u.test(row.label)) {
+      return row.label.replace(/\[1m\]$/u, "-1m");
+    }
+    return claudeSemanticModelId(row.label + " " + row.description);
+  };
   for (const row of nativeRows) {
     if (
       /^Default(?:\s+\(recommended\))?$/iu.test(row.label) ||
@@ -530,7 +548,7 @@ export function observeClaudeModelControl(
       /\bFable\b/iu.test(row.label) ||
       /\bFable\b/iu.test(row.description)
     ) continue;
-    const id = claudeSemanticModelId(`${row.label} ${row.description}`);
+    const id = modelId(row);
     if (!id) continue;
     rows.push({
       id,
@@ -545,9 +563,7 @@ export function observeClaudeModelControl(
   const selectedNativeIndex = selectedRows[0]?.nativeIndex ?? -1;
   const currentNativeRows = nativeRows.filter((row) => row.current);
   const currentModel = currentNativeRows.length === 1
-    ? claudeSemanticModelId(
-        `${currentNativeRows[0].label} ${currentNativeRows[0].description}`
-      )
+    ? modelId(currentNativeRows[0])
     : undefined;
   if (
     rows.length === 0 ||
@@ -564,7 +580,10 @@ export function observeClaudeModelControl(
     const value = match ? claudeEffortFromNativeLabel(match[1]) : undefined;
     return value ? [value] : [];
   });
-  if (displayedEfforts.length > 1) {
+  if (displayedEfforts.length > 1 || modern && (
+    displayedEfforts.length !== 1 ||
+    !picker.some(line => /^\s*[○◐●◉◈] (?:Low|Medium|High|xHigh|Max) effort(?: \(default\))? ←\/→ to adjust\s*$/u.test(line))
+  )) {
     return { state: "ambiguous", fingerprint, reason: "the Claude effort row is not exact" };
   }
   const displayedEffort = displayedEfforts[0];

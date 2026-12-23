@@ -94,6 +94,7 @@ import type {
 } from "./executors.js";
 import {
   isTerminalModelControlPlanForAgent,
+  TERMINAL_MODEL_CONTROL_PROFILE_IDS,
   terminalModelControlProfileForPlan,
   type TerminalModelControlCapabilities,
   type TerminalModelControlPlan,
@@ -859,6 +860,11 @@ async function openModelPicker(input: {
       input.plan,
       revalidatedCommand
     );
+    if (input.plan.behaviorProfile === TERMINAL_MODEL_CONTROL_PROFILE_IDS.claude21331 &&
+        (!commandCapture.exactCommandFingerprint ||
+         commandCapture.exactCommandFingerprint !== revalidatedCommand.exactCommandFingerprint)) {
+      throw new Error("the Claude /model popup changed before Enter");
+    }
     if (revalidatedSurface.state !== "command_popup" &&
         !(isTerminalModelControlPlanForAgent(input.plan, "codex") &&
           revalidatedSurface.state === "bare_command")) {

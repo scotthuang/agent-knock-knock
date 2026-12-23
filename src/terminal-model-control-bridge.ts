@@ -242,13 +242,10 @@ export function createTerminalModelControlPorts(
     const exactEmptyComposer = adapter.agent === "codex"
       ? codexComposer?.state === "exact_empty"
       : classifiers.isExactClaudeIdleComposer(screen);
-    const claudeProfiledCommand = adapter.agent === "claude" &&
-      captureInput.expectedComposer === plan.command &&
-      classifiers.exactClaudeModelControlComposer(
-        screen,
-        plan,
-        captureInput.expectedComposer
-      ) !== undefined;
+    const claudeCommand = adapter.agent === "claude" && captureInput.expectedComposer === plan.command
+      ? classifiers.exactClaudeModelControlComposer(screen, plan, captureInput.expectedComposer)
+      : undefined;
+    const claudeProfiledCommand = claudeCommand !== undefined;
     const claudeBareCommand = adapter.agent === "claude" &&
       captureInput.expectedComposer !== undefined &&
       classifiers.exactTerminalComposer(
@@ -319,6 +316,7 @@ export function createTerminalModelControlPorts(
       ...(codexComposer?.state === "exact_draft"
         ? { exactCommandFingerprint: codexComposer.digest }
         : {}),
+      ...(claudeCommand ? { exactCommandFingerprint: claudeCommand.digest } : {}),
       inputBlocked: codexInputBlocked
     };
   };

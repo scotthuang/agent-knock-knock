@@ -32,7 +32,8 @@ export const TERMINAL_MODEL_CONTROL_PROFILE_IDS = Object.freeze({
   codex01773: "codex-model-control-0.177.3",
   codex01800: "codex-model-control-0.180.0",
   claude: "claude-model-control-2.1.266",
-  claude21285: "claude-model-control-2.1.285"
+  claude21285: "claude-model-control-2.1.285",
+  claude21331: "claude-model-control-2.1.331"
 } as const);
 
 export type TerminalModelControlBehaviorProfile =
@@ -240,14 +241,18 @@ const MODEL_CONTROL_PROFILES: readonly TerminalModelControlProfile[] =
         `Codex ${agentVersion} fullscreen /model uses display labels and an explicit ` +
         "default/session scope footer; the typed path selects persisted defaults"
     })),
-    Object.freeze({
-      agent: "claude",
-      agentVersion: CLAUDE_MODEL_CONTROL_AGENT_VERSION,
-      behaviorProfile: TERMINAL_MODEL_CONTROL_PROFILE_IDS.claude,
+    ...([
+      [CLAUDE_MODEL_CONTROL_AGENT_VERSION, TERMINAL_MODEL_CONTROL_PROFILE_IDS.claude],
+      ["2.1.285", TERMINAL_MODEL_CONTROL_PROFILE_IDS.claude21285],
+      ["2.1.331", TERMINAL_MODEL_CONTROL_PROFILE_IDS.claude21331]
+    ] as const).map(([agentVersion, behaviorProfile]) => Object.freeze({
+      agent: "claude" as const,
+      agentVersion,
+      behaviorProfile,
       plan: Object.freeze({
-        behaviorProfile: TERMINAL_MODEL_CONTROL_PROFILE_IDS.claude,
-        command: "/model",
-        scope: "current_session",
+        behaviorProfile,
+        command: "/model" as const,
+        scope: "current_session" as const,
         requiresIdle: true,
         requiresExactEmptyComposer: true
       }),
@@ -257,29 +262,9 @@ const MODEL_CONTROL_PROFILES: readonly TerminalModelControlProfile[] =
       slashCompletionRows: Object.freeze([]),
       allowsStyledSlashPopupWithoutViewportPaint: false,
       reason:
-        `Claude Code ${CLAUDE_MODEL_CONTROL_AGENT_VERSION} /model supports the ` +
+        `Claude Code ${agentVersion} /model supports the ` +
         "explicit session-only selection path"
-    }),
-    Object.freeze({
-      agent: "claude",
-      agentVersion: "2.1.285",
-      behaviorProfile: TERMINAL_MODEL_CONTROL_PROFILE_IDS.claude21285,
-      plan: Object.freeze({
-        behaviorProfile: TERMINAL_MODEL_CONTROL_PROFILE_IDS.claude21285,
-        command: "/model",
-        scope: "current_session",
-        requiresIdle: true,
-        requiresExactEmptyComposer: true
-      }),
-      supportsZeroRolloutPhysicalAuthority: false,
-      supportsResidualContinuation: false,
-      supportsResidualRepair: false,
-      slashCompletionRows: Object.freeze([]),
-      allowsStyledSlashPopupWithoutViewportPaint: false,
-      reason:
-        `Claude Code 2.1.285 /model supports the ` +
-        "explicit session-only selection path"
-    })
+    }))
   ] satisfies readonly TerminalModelControlProfile[]);
 
 export function terminalModelControlProfiles():

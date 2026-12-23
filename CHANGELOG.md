@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.16.34 / Pi 0.1.0-poc.42 / DeepSeek Harness 0.1.0-rc.48 — 2026-12-23
+
+- Claude Code 2.1.331 now has dedicated profiles for session controls, native status, questionnaires and model selection. AKK recognizes the updated inline and fullscreen menus and the right-aligned effort indicator. [Compatibility checks and limits](docs/claude-cli-direct.md#claude-code-21331-terminal-controls)
+- Keep the explicit tclaude GLM model row and verify each effort change before using the session-only action. A changed suggestion stops submission. Recognize Max next to the paste hint and keep visible stashed drafts protected beside Debug.
+- Pi `0.1.0-poc.42` and DeepSeek Harness `0.1.0-rc.48` pin core `0.16.34` on npm `next`. Host requirements and default connector tags are unchanged.
+
 ## 0.16.33 / Pi 0.1.0-poc.41 / DeepSeek Harness 0.1.0-rc.47 — 2026-12-23
 
 - Support Codex CLI 0.180.0 with a matching shared server or an existing 0.179.0 server. Watches can continue reading compatible history, while native question replies require the original backend binding. [Compatibility and evidence](docs/codex-0.180.0-compatibility.md)

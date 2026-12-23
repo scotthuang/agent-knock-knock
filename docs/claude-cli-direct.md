@@ -31,7 +31,7 @@ Claude approval support follows the managed `turn_id` with fresh approval eviden
 
 The terminal and direct paths must agree on the native UUID, PID and process start; matching a directory or a title is insufficient. An exact terminal that is busy, blocked, has conflicting ownership or an unavailable Store returns that blocker; AKK does not bypass it through native delivery. Identity conflicts and refused or uncertain sends likewise do not authorize switching connections. A previously selected task route remains fixed even if another connection later becomes available.
 
-Claude terminal model control has regression profiles for `2.1.266` and `2.1.285`; other complete `x.y.z` versions may attempt the same runtime contract through a profile bound to their actual version. List's `model_control.reason` identifies that unverified profile. Catalog discovery must recognize the live picker, choices and session-scope footer before selection becomes available. Model changes still require an empty idle Composer, exact session/process identity, a fresh catalog and a verified postcondition, and affect only the current session. Missing or malformed versions and unsupported picker layouts remain unavailable. A supported new-thread transition also supports Clear; Resume requires an eligible exact UUID from a fresh resumable-thread catalog. Cancellation support follows the exact terminal adapter and transport, while each currently offered action remains subject to runtime state checks.
+Claude terminal model control has regression profiles for `2.1.266`, `2.1.285` and `2.1.331`; other complete `x.y.z` versions may attempt the same runtime contract through a profile bound to their actual version. List's `model_control.reason` identifies that unverified profile. Catalog discovery must recognize the live picker, choices and session-scope footer before selection becomes available. Model changes still require an empty idle Composer, exact session/process identity, a fresh catalog and a verified postcondition, and affect only the current session. Missing or malformed versions and unsupported picker layouts remain unavailable. A supported new-thread transition also supports Clear; Resume requires an eligible exact UUID from a fresh resumable-thread catalog. Cancellation support follows the exact terminal adapter and transport, while each currently offered action remains subject to runtime state checks.
 
 A Claude terminal can resume a historical session with background Bash shells
 still alive. AKK checks the exact process and a complete foreground transcript,
@@ -41,6 +41,31 @@ Ctrl+S once to restore a hidden draft. Restored text stays in the Composer for
 the user to save, and AKK stops the resume. A currently active foreground task,
 an unresolved tool, or an interaction that owns input still blocks the switch.
 [Verification](evidence/claude-resume-540.md).
+
+### Claude Code 2.1.331 terminal controls
+
+The 2.1.331 profile checks the selected slash suggestion below the inline
+input or above the fullscreen input. Status requires a complete Settings
+panel, an interactive session, matching version, UUID and working directory,
+and the `←/→ to switch · Esc to close` footer. A cropped panel or a picker
+with hidden rows cannot establish the current selection. Enlarge the pane
+and return to an empty prompt before trying again.
+
+The model picker stops at Low and Max. AKK verifies the intervening effort
+values for each offered model and restores the initial highlight before
+moving on. This profile expects Low, Medium, High, xHigh and Max. A missing
+effort row or a different sequence can stop catalog discovery before selection.
+Use only the IDs returned by the current catalog. For example,
+the custom `claude-glm-5.4[1m]` row appears as `claude-glm-5.4-1m`. The
+session-only action uses `s`. Enter inside this picker would save a default.
+
+Local observations used the macOS arm64 binary bundled with tclaude 0.1.13,
+an isolated configuration and a loopback API address. The CLI reported
+`waiting` with `dialog open` in both panels and returned to idle on dismissal.
+Selecting the same custom model produced a session-only confirmation.
+The fast suite covers questionnaire handling, transcript identity, lifecycle
+plans and simulated model changes. These checks exclude live task submission,
+live questionnaire responses and switching models in a working session.
 
 
 ## Use it

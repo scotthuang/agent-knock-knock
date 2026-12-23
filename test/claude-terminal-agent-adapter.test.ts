@@ -104,7 +104,8 @@ test("verified Claude versions expose distinct closed modal native status plans"
     "2.1.263",
     "2.1.266",
     "2.1.267",
-    "2.1.285"
+    "2.1.285",
+    "2.1.331"
   ]) {
     const capability = probeClaudeNativeInspection(version);
     assert.equal(capability.status, "supported");
@@ -1532,7 +1533,8 @@ test("Claude lifecycle plans keep exact profiles and optimistically support comp
     "2.1.263",
     "2.1.266",
     "2.1.267",
-    "2.1.285"
+    "2.1.285",
+    "2.1.331"
   ]) {
     const profile = probeClaudeThreadLifecycle(version);
     assert.equal(profile.status, "supported");
@@ -1810,3 +1812,58 @@ function claudeStatusPanel(
     "  Esc to cancel"
   ].join("\n");
 }
+
+test("2.1.331 Status binds the tab footer, wrapped diagnostics and fresh session identity", () => {
+  const id = "40ce9ddb-6de3-45d1-be57-7684808712a0";
+  const screen = [
+    "─".repeat(80),
+    "  Settings  Status   Config   Usage   Stats",
+    "",
+    "  Version:                    2.1.331",
+    "  Session ID:                 " + id,
+    "  Session kind:               interactive",
+    "  Peer address:               uds:/tmp/private.sock",
+    "  cwd:                        /repo",
+    "  Model:                      claude-glm-5.4[1m]",
+    "  Setting sources:",
+    "  Managed settings (remote):  not fetched — not available with a custom",
+    "                              ANTHROPIC_BASE_URL",
+    "  Auto mode server:           Enabled",
+    "  Features:                   some aren't available while",
+    "                              CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC is set,",
+    "                              such as /advisor, /skill-doctor:",
+    "                              https://code.claude.com/docs/en/env-vars",
+    "",
+    "  System diagnostics",
+    "  ⚠ Native installation exists but ~/.local/bin is not in your PATH. Run:",
+    "    echo private-shell-instruction",
+    "",
+    "  ←/→ to switch · Esc to close"
+  ].join("\n");
+  const request = {
+    operation: { kind: "status" as const }, screen, expectedNativeThreadId: id,
+    expectedAgentVersion: "2.1.331", expectedCwd: "/repo", preEnterEvidenceInventory: []
+  };
+  const result = observeClaudeNativeInspection(request);
+  assert.equal(result.status, "observed", result.reason);
+  assert.doesNotMatch(JSON.stringify(result), /private-shell|private\.sock|skill-doctor/u);
+  assert.equal(observeClaudeNativeInspection({
+    ...request, preEnterEvidenceInventory: result.evidenceInventory
+  }).status, "stale");
+  assert.equal(observeClaudeNativeInspection({
+    ...request, screen: screen.replace("─".repeat(80), "▔".repeat(80))
+  }).status, "observed");
+  assert.equal(observeClaudeNativeInspection({ ...request, expectedCwd: "/other" }).status, "mismatch");
+  for (const altered of [
+    screen.replace("2.1.331", "2.1.285"),
+    screen.replace("interactive", "background"),
+    screen.replace("←/→ to switch · Esc to close", "Esc to cancel"),
+    screen.replace("  Model:", "  Session ID: /other\n  Model:"),
+    screen.replace("such as /advisor", "Session ID: /other"),
+    screen.replace("    echo", "  Model: unknown\n    echo"),
+    screen.replace("    echo", "    Session ID: another-session\n    echo"),
+    screen + "\nChoose an option"
+  ]) {
+    assert.notEqual(observeClaudeNativeInspection({ ...request, screen: altered }).status, "observed");
+  }
+});

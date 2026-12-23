@@ -20,9 +20,11 @@ import type { ExecutorKind } from "./executors.js";
 import type { TerminalControlRef } from "./terminal-control-ref.js";
 import {
   isTerminalModelControlPlanForAgent,
+  TERMINAL_MODEL_CONTROL_PROFILE_IDS,
   type TerminalModelControlPlan
 } from "./terminal-model-control-profile.js";
 import {
+  claude331SlashPopup,
   claudeNativeInspectionTrailingIsFooter,
   knownClaudeComposerFooter,
   CODEX_COMPOSER_FOOTER,
@@ -74,10 +76,16 @@ function exactClaudeModelControlComposerCapture(
   if (
     !frame ||
     frame.composerRows.length !== 1 ||
-    frame.composerRows[0].replace(/^\s*❯\s?/u, "").trimEnd() !== expectedText ||
-    frame.trailing.length > 2 ||
-    !claudeNativeInspectionTrailingIsFooter(frame.trailing)
+    !/^\s*❯\s\/model\s*$/u.test(frame.composerRows[0])
   ) return undefined;
+  if (plan.behaviorProfile === TERMINAL_MODEL_CONTROL_PROFILE_IDS.claude21331) {
+    const popup = claude331SlashPopup(frame);
+    if (!popup || !/^\/model Switch model \(currently [A-Za-z0-9][A-Za-z0-9._:/+\[\]\- ]{0,127}\)$/u.test(popup.rows[0]) ||
+        popup.rows.slice(1).some(row => row.startsWith("/model "))) return undefined;
+    return { digest: popup.digest };
+  }
+  if (frame.trailing.length > 2 ||
+      !claudeNativeInspectionTrailingIsFooter(frame.trailing)) return undefined;
   const beforeComposer = frame.lines.slice(0, frame.openIndex);
   while (beforeComposer.length > 0 &&
          beforeComposer.at(-1)?.trim() === "") {
@@ -202,7 +210,8 @@ function terminalUserExplicitInputOwnerBlocked(
     if (
       /\b(?:press|use)\s+(?:esc|escape)\s+to\s+(?:cancel|close|dismiss|go back)\b/iu
         .test(lines[index]!) ||
-      /\besc\s+to\s+cancel\b/iu.test(lines[index]!)
+      /\besc\s+to\s+cancel\b/iu.test(lines[index]!) ||
+      lines[index]!.trim() === "←/→ to switch · Esc to close"
     ) {
       modalFooterIndex = index;
       break;
@@ -1092,7 +1101,7 @@ function claudeInjectedPasteAuxiliaryFooterMatches(
     line === "✘ Auto-update failed · Run claude doctor"
   ).length;
   const effort = lines.filter((line) =>
-    /^[●○◐◉] (?:low|medium|high|xhigh|max|ultracode) · \/effort$/u
+    /^(?:◈ max|[●○◐◉] (?:low|medium|high|xhigh|max|ultracode)) · \/effort$/u
       .test(line)
   ).length;
   return autoUpdate <= 1 && effort <= 1 &&

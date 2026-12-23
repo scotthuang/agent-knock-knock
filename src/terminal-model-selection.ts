@@ -1,5 +1,6 @@
-import type {
-  TerminalModelControlPlan
+import {
+  TERMINAL_MODEL_CONTROL_PROFILE_IDS,
+  type TerminalModelControlPlan
 } from "./terminal-model-control-profile.js";
 import {
   TERMINAL_MODEL_REASONING_EFFORTS
@@ -26,6 +27,17 @@ import {
   exactDispatchKeys,
   waitForObservation
 } from "./terminal-model-control-input.js";
+
+// 2.1.331 stops at either end. A key at an endpoint yields no new
+// fingerprint, so never rely on a timeout to discover an effort.
+const CLAUDE_331_EFFORTS: readonly TerminalModelReasoningEffort[] =
+  ["low", "medium", "high", "xhigh", "max"];
+
+function claude331EffortIndex(effort: TerminalModelNativeEffort | undefined): number {
+  const index = CLAUDE_331_EFFORTS.findIndex(value => value === effort);
+  if (index < 0) throw new Error("unrecognized Claude 2.1.331 effort");
+  return index;
+}
 
 /** Agent-specific selection paths share input proofs, not commit semantics. */
 export async function inspectClaudeModelEfforts(input: {
@@ -60,12 +72,23 @@ model: string): Promise<{
     };
   }
   const seen = new Set<TerminalModelNativeEffort>([initial]);
-  for (let count = 0; count < 8; count += 1) {
+  const bounded = input.plan.behaviorProfile === TERMINAL_MODEL_CONTROL_PROFILE_IDS.claude21331;
+  // Traverse initial → low → max → initial, verifying every displayed
+  // value and restoring the highlight before moving to another model.
+  const start = bounded ? claude331EffortIndex(initial) : 0;
+  const path = bounded ? [
+    ...CLAUDE_331_EFFORTS.slice(0, start).reverse(),
+    ...CLAUDE_331_EFFORTS.slice(1),
+    ...CLAUDE_331_EFFORTS.slice(start, -1).reverse()
+  ] : [];
+  for (let count = 0; count < (bounded ? path.length : 8); count += 1) {
+    const target = path[count];
+    const lower = bounded && claude331EffortIndex(target) < claude331EffortIndex(live.displayedEffort);
     const next = await transitionModelControl(
       input,
       control,
       live,
-      claudeModelControlEffortKey("higher"),
+      claudeModelControlEffortKey(lower ? "lower" : "higher"),
       ["claude_model_picker"]
     );
     if (next.observation.state !== "claude_model_picker" ||
@@ -78,7 +101,10 @@ model: string): Promise<{
     if (!effort) {
       throw new Error("Claude removed its effort row while it was being inspected");
     }
-    if (effort === initial) {
+    if (bounded && effort !== target) {
+      throw new Error("Claude did not display the expected adjacent effort");
+    }
+    if (bounded ? count === path.length - 1 : effort === initial) {
       return {
         capture: next.capture,
         observation: live,
@@ -87,7 +113,7 @@ model: string): Promise<{
         )
       };
     }
-    if (seen.has(effort)) {
+    if (!bounded && seen.has(effort)) {
       throw new Error("Claude's native effort ring did not return to its initial value");
     }
     seen.add(effort);
@@ -230,11 +256,13 @@ onControlObserved: (control: unknown) => void): Promise<{
       throw new Error("the requested effort is absent from Claude's live effort ring");
     }
     seen.add(displayed);
+    const bounded = input.plan.behaviorProfile === TERMINAL_MODEL_CONTROL_PROFILE_IDS.claude21331;
+    const lower = bounded && claude331EffortIndex(requestedEffort) < claude331EffortIndex(displayed);
     const next = await transitionModelControl(
       input,
       control,
       effortPicker,
-      claudeModelControlEffortKey("higher"),
+      claudeModelControlEffortKey(lower ? "lower" : "higher"),
       ["claude_model_picker"]
     );
     control = next.capture.terminalControl;
@@ -244,6 +272,10 @@ onControlObserved: (control: unknown) => void): Promise<{
     }
     if (selectedClaudeModelId(next.observation) !== request.model) {
       throw new Error("Claude changed the highlighted model during effort selection");
+    }
+    if (bounded && claude331EffortIndex(next.observation.displayedEffort) !==
+        claude331EffortIndex(displayed) + (lower ? -1 : 1)) {
+      throw new Error("Claude did not display the expected adjacent effort");
     }
     effortPicker = next.observation;
   }

@@ -124,6 +124,13 @@ export const CLAUDE_NATIVE_STATUS_POPUP_BY_PROFILE: Readonly<
   "claude-code-2.1.266-native-status": CLAUDE_STATUS_POPUP_ROWS,
   "claude-code-2.1.267-native-status": CLAUDE_STATUS_POPUP_ROWS,
   "claude-code-2.1.285-native-status": CLAUDE_STATUS_POPUP_ROWS,
+  "claude-code-2.1.331-native-status": [
+    "/status Show version, account, model, MCP servers, and setup warnings",
+    "/statusline Set up the status line",
+    "/usage Show session cost, plan usage, and activity stats",
+    "/plugin-authoring Write a mod: a live pane, view or behaviour change in Claude Code",
+    "/ide Manage IDE integrations and show status"
+  ],
   "claude-code-unverified-native-status-v1": CLAUDE_STATUS_POPUP_ROWS
 };
 
@@ -163,6 +170,10 @@ export const CLAUDE_NATIVE_STATUS_SETTLE_BY_PROFILE: Readonly<
     maximumSettleMs: 5_000
   },
   "claude-code-2.1.285-native-status": {
+    minimumStableMs: 80,
+    maximumSettleMs: 5_000
+  },
+  "claude-code-2.1.331-native-status": {
     minimumStableMs: 80,
     maximumSettleMs: 5_000
   },
