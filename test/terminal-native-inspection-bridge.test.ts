@@ -549,3 +549,31 @@ test("post-reservation composer drift sends zero Enter and remains non-retryable
   assert.equal(events.includes("text:/status"), true);
   assert.equal(events.some((event) => event.startsWith("keys:")), false);
 });
+
+test("2.1.331 requires the selected /status command and ordered suggestions on either side", async () => {
+  const { exactClaudeNativeInspectionComposerCapture, knownClaudeComposerFooter } =
+    await import("../src/terminal-native-inspection-proof.js");
+  const plan = planClaudeNativeInspection({ kind: "status" }, probeClaudeNativeInspection("2.1.331"));
+  const frame = ["─".repeat(80), "❯ /status", "─".repeat(80)].join("\n");
+  const popup = [
+    "  ❯ /status                     Show version, account, model, MCP servers, and",
+    "                                setup warnings",
+    "    /statusline                 Set up the status line",
+    "    /usage                      Show session cost, plan usage, and activity stats",
+    "    /plugin-authoring           Write a mod: a live pane, view or behaviour change in Claude Code",
+    "    /ide                        Manage IDE integrations and show status"
+  ].join("\n");
+  const footer = "  ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents         ● high · /effort";
+  assert.ok(knownClaudeComposerFooter([footer]));
+  assert.equal(knownClaudeComposerFooter([footer + " now"]), false);
+  const capture = (screen: string) => exactClaudeNativeInspectionComposerCapture(screen, plan);
+  const inline = frame + "\n" + popup;
+  assert.equal(capture(inline)?.kind, "exact_slash_popup");
+  assert.equal(capture([popup, frame, footer].join("\n"))?.kind, "exact_slash_popup");
+  for (const screen of [
+    frame, inline.replace("❯ /status", "  /status"), inline.replace("/usage", "/other"),
+    inline.replace("    /ide", "  ❯ /ide"), inline + "\n    /extra  Invalid",
+    [popup.replace("❯ /status", "❯ /statusline"), frame, footer].join("\n")
+  ]) assert.equal(capture(screen), undefined);
+  assert.equal(terminalUserExplicitInputOwnerBlocked("  ←/→ to switch · Esc to close"), true);
+});

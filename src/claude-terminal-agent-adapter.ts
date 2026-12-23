@@ -178,8 +178,8 @@ const CLAUDE_NATIVE_VERSION_PATTERN = /^\d+\.\d+\.\d+$/u;
 export const CLAUDE_NATIVE_INSPECTION_COMPOSER_STABLE_MS = 80;
 const CLAUDE_STATUS_PANEL_HEADER =
   /^\s*Settings\s+Status\s+Config\s+Usage\s+Stats\s*$/u;
-const CLAUDE_STATUS_PANEL_FOOTER = /^\s*Esc to cancel\s*$/u;
-const CLAUDE_STATUS_PANEL_DIVIDER = /^\s*[─━]{8,}\s*$/u;
+const CLAUDE_STATUS_PANEL_FOOTER = /^\s*(?:Esc to cancel|←\/→ to switch · Esc to close)\s*$/u;
+const CLAUDE_STATUS_PANEL_DIVIDER = /^\s*(?:[─━]{8,}|▔{8,})\s*$/u;
 const CLAUDE_STATUS_PANEL_FIELD = /^\s{0,4}([^:]{1,64}):\s+(.{1,1024})\s*$/u;
 const CLAUDE_STATUS_PANEL_MAX_SCAN_LINES = 512;
 const CLAUDE_STATUS_PANEL_MAX_LINES = 48;
@@ -189,6 +189,8 @@ const CLAUDE_STATUS_PANEL_MAX_FIELD_VALUE_LENGTH = 512;
 const CLAUDE_STATUS_PANEL_DIAGNOSTICS_HEADING = "  System diagnostics";
 const CLAUDE_STATUS_PANEL_DIAGNOSTIC_WARNING = /^ {3}⚠ \S.*$/u;
 const CLAUDE_STATUS_PANEL_DIAGNOSTIC_CONTINUATION = /^ {5}\S.*$/u;
+const CLAUDE_331_DIAGNOSTIC_WARNING = /^ {2}⚠ \S.*$/u;
+const CLAUDE_331_DIAGNOSTIC_CONTINUATION = /^ {4}\S.*$/u;
 const CLAUDE_STATUS_PANEL_MAX_DIAGNOSTIC_LINES = 12;
 const CLAUDE_STATUS_PANEL_MAX_DIAGNOSTIC_LINE_LENGTH = 256;
 const CLAUDE_STATUS_PANEL_MAX_EXCERPT_LENGTH = 4_000;
@@ -199,6 +201,7 @@ const PROFILED_CLAUDE_STATUS_PANEL_FIELDS = new Set(
 const CLAUDE_STATUS_PANEL_SENSITIVE_FIELDS = new Set([
   "Session name",
   "Peer address",
+  "Features",
   "Auth token"
 ]);
 const NATIVE_INSPECTION_FINGERPRINT = /^sha256:[0-9a-f]{64}$/u;
@@ -647,94 +650,25 @@ function parseCurrentClaudeStatusPanel(
     };
   }
 
-  const rawFields = new Map<string, string>();
-  let inDiagnostics = false;
-  let diagnosticsEnded = false;
-  let diagnosticWarningCount = 0;
-  let diagnosticLineCount = 0;
-  for (const line of regionLines.slice(1, -1)) {
-    if (line === CLAUDE_STATUS_PANEL_DIAGNOSTICS_HEADING) {
-      if (
-        inDiagnostics ||
-        !claudeRuntimeLifecycleCompatibilityProfile(rawFields.get("Version")) ||
-        !rawFields.has("Session ID") ||
-        rawFields.get("Session kind") !== "interactive" ||
-        !rawFields.has("cwd") ||
-        !rawFields.has("Model")
-      ) {
-        return {
-          status: "ambiguous",
-          reason: "the Claude Status diagnostics are unprofiled or misplaced"
-        };
-      }
-      inDiagnostics = true;
-      continue;
-    }
-    if (inDiagnostics) {
-      if (line.trim().length === 0) {
-        diagnosticsEnded = true;
-        continue;
-      }
-      diagnosticLineCount += 1;
-      if (
-        diagnosticsEnded ||
-        diagnosticLineCount > CLAUDE_STATUS_PANEL_MAX_DIAGNOSTIC_LINES ||
-        line.length > CLAUDE_STATUS_PANEL_MAX_DIAGNOSTIC_LINE_LENGTH ||
-        !(
-          CLAUDE_STATUS_PANEL_DIAGNOSTIC_WARNING.test(line) ||
-          (diagnosticWarningCount > 0 &&
-            CLAUDE_STATUS_PANEL_DIAGNOSTIC_CONTINUATION.test(line))
-        )
-      ) {
-        return {
-          status: "ambiguous",
-          reason: "the Claude Status diagnostics have an unprofiled shape"
-        };
-      }
-      if (CLAUDE_STATUS_PANEL_DIAGNOSTIC_WARNING.test(line)) {
-        diagnosticWarningCount += 1;
-      }
-      continue;
-    }
-    if (line.trim().length === 0) {
-      continue;
-    }
-    const match = CLAUDE_STATUS_PANEL_FIELD.exec(line);
-    if (!match) {
-      return {
-        status: "ambiguous",
-        reason: "the Claude Status panel contains an unprofiled non-field row"
-      };
-    }
-    const name = match[1].trim();
-    const value = match[2].trim();
-    if (!PROFILED_CLAUDE_STATUS_PANEL_FIELDS.has(name)) {
-      return {
-        status: "ambiguous",
-        reason: "the Claude Status panel contains an unprofiled field"
-      };
-    }
-    if (rawFields.has(name)) {
-      return {
-        status: "ambiguous",
-        reason: `the Claude Status panel repeats field ${name}`
-      };
-    }
-    rawFields.set(name, value);
-  }
-  if (inDiagnostics && diagnosticWarningCount === 0) {
-    return {
-      status: "ambiguous",
-      reason: "the Claude Status diagnostics are incomplete"
-    };
-  }
-  if (rawFields.size === 0 || rawFields.size > CLAUDE_STATUS_PANEL_MAX_FIELDS) {
-    return {
-      status: "ambiguous",
-      reason: "the Claude Status panel has an invalid number of fields"
-    };
-  }
+  return parseClaudeStatusRegion(regionLines, lines[headerIndex - 1], region);
+}
+
+function parseClaudeStatusRegion(
+  regionLines: readonly string[],
+  divider: string,
+  region: string
+): ParsedClaudeStatusPanel {
+  // Keep the inventory fingerprint over the original panel. The newer
+  // dismissal and diagnostic grammar belongs only to the captured version.
+  const modern = regionLines.at(-1)!.trim() === "←/→ to switch · Esc to close";
+  const parsed = parseClaudeStatusFields(regionLines, modern);
+  if (parsed.status === "ambiguous") return parsed;
+  const { rawFields } = parsed;
   const agentVersion = rawFields.get("Version");
+  if (modern !== (agentVersion === "2.1.331") ||
+      !modern && divider.includes("▔")) {
+    return { status: "ambiguous", reason: "Claude Status frame does not match its version" };
+  }
   const nativeThreadId = rawFields.get("Session ID")?.toLowerCase();
   const cwd = rawFields.get("cwd");
   const model = rawFields.get("Model");
@@ -788,6 +722,116 @@ function parseCurrentClaudeStatusPanel(
     cwd,
     fields
   };
+}
+
+function parseClaudeStatusFields(regionLines: readonly string[], modern: boolean):
+  | { status: "parsed"; rawFields: Map<string, string> }
+  | { status: "ambiguous"; reason: string } {
+  const warning = modern ? CLAUDE_331_DIAGNOSTIC_WARNING : CLAUDE_STATUS_PANEL_DIAGNOSTIC_WARNING;
+  const continuation = modern ? CLAUDE_331_DIAGNOSTIC_CONTINUATION : CLAUDE_STATUS_PANEL_DIAGNOSTIC_CONTINUATION;
+  const rawFields = new Map<string, string>();
+  let inDiagnostics = false;
+  let diagnosticsEnded = false;
+  let diagnosticWarningCount = 0;
+  let diagnosticLineCount = 0;
+  for (let index = 1; index < regionLines.length - 1; index++) {
+    const line = regionLines[index];
+    if (line === CLAUDE_STATUS_PANEL_DIAGNOSTICS_HEADING) {
+      if (
+        inDiagnostics ||
+        !claudeRuntimeLifecycleCompatibilityProfile(rawFields.get("Version")) ||
+        !rawFields.has("Session ID") ||
+        rawFields.get("Session kind") !== "interactive" ||
+        !rawFields.has("cwd") ||
+        !rawFields.has("Model")
+      ) {
+        return {
+          status: "ambiguous",
+          reason: "the Claude Status diagnostics are unprofiled or misplaced"
+        };
+      }
+      inDiagnostics = true;
+      continue;
+    }
+    if (inDiagnostics) {
+      if (line.trim().length === 0) {
+        diagnosticsEnded = true;
+        continue;
+      }
+      diagnosticLineCount += 1;
+      if (
+        diagnosticsEnded ||
+        diagnosticLineCount > CLAUDE_STATUS_PANEL_MAX_DIAGNOSTIC_LINES ||
+        line.length > CLAUDE_STATUS_PANEL_MAX_DIAGNOSTIC_LINE_LENGTH ||
+        !(
+          warning.test(line) ||
+          (diagnosticWarningCount > 0 && continuation.test(line))
+        )
+      ) {
+        return {
+          status: "ambiguous",
+          reason: "the Claude Status diagnostics have an unprofiled shape"
+        };
+      }
+      if (warning.test(line)) {
+        diagnosticWarningCount += 1;
+      }
+      continue;
+    }
+    if (line.trim().length === 0) {
+      continue;
+    }
+    const match = modern && line.trimEnd() === "  Setting sources:"
+      ? [line, "Setting sources", ""]
+      : CLAUDE_STATUS_PANEL_FIELD.exec(line);
+    if (!match) {
+      return {
+        status: "ambiguous",
+        reason: "the Claude Status panel contains an unprofiled non-field row"
+      };
+    }
+    const name = match[1].trim();
+    let value = match[2].trim();
+    // Only these two diagnostic values wrap in the observed 30-column
+    // layout. Never join identity fields or swallow another panel row.
+    if (modern && (name === "Features" || name === "Managed settings (remote)")) {
+      while (/^ {30}\S/u.test(regionLines[index + 1])) {
+        value += " " + regionLines[++index].trim();
+      }
+      if (value.length > 1024 ||
+          (name === "Features" && !/^some aren't available while CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC is set, such as \/[a-z-]+(?:, \/[a-z-]+)*: https:\/\/code\.claude\.com\/docs\/en\/env-vars$/u.test(value)) ||
+          (name !== "Features" && value !== match[2].trim() &&
+            value !== "not fetched — not available with a custom ANTHROPIC_BASE_URL")) {
+        return { status: "ambiguous", reason: "unrecognized Claude Status diagnostic value" };
+      }
+    }
+    if (!PROFILED_CLAUDE_STATUS_PANEL_FIELDS.has(name)) {
+      return {
+        status: "ambiguous",
+        reason: "the Claude Status panel contains an unprofiled field"
+      };
+    }
+    if (rawFields.has(name)) {
+      return {
+        status: "ambiguous",
+        reason: `the Claude Status panel repeats field ${name}`
+      };
+    }
+    rawFields.set(name, value);
+  }
+  if (inDiagnostics && diagnosticWarningCount === 0) {
+    return {
+      status: "ambiguous",
+      reason: "the Claude Status diagnostics are incomplete"
+    };
+  }
+  if (rawFields.size === 0 || rawFields.size > CLAUDE_STATUS_PANEL_MAX_FIELDS) {
+    return {
+      status: "ambiguous",
+      reason: "the Claude Status panel has an invalid number of fields"
+    };
+  }
+  return { status: "parsed", rawFields };
 }
 
 function claudeStatusPanelEvidenceInventory(screen: string):

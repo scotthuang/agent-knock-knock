@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Claude Code 2.1.331 now has dedicated profiles for session controls, native status, questionnaires and model selection. AKK recognizes the updated inline and fullscreen menus and the right-aligned effort indicator. [Compatibility checks and limits](docs/claude-cli-direct.md#claude-code-21331-terminal-controls)
+
 ## 0.16.33 / Pi 0.1.0-poc.41 / DeepSeek Harness 0.1.0-rc.47 — 2026-12-23
 
 - Support Codex CLI 0.180.0 with a matching shared server or an existing 0.179.0 server. Watches can continue reading compatible history, while native question replies require the original backend binding. [Compatibility and evidence](docs/codex-0.180.0-compatibility.md)

@@ -197,6 +197,23 @@ test("model-control registry is the canonical verified profile catalog", () => {
         residualRepair: false,
         slashCompletionRows: [],
         styledPopupWithoutViewportPaint: false
+      },
+      {
+        agent: "claude",
+        agentVersion: "2.1.331",
+        behaviorProfile: TERMINAL_MODEL_CONTROL_PROFILE_IDS.claude21331,
+        plan: {
+          behaviorProfile: TERMINAL_MODEL_CONTROL_PROFILE_IDS.claude21331,
+          command: "/model",
+          scope: "current_session",
+          requiresIdle: true,
+          requiresExactEmptyComposer: true
+        },
+        zeroRollout: false,
+        residualContinuation: false,
+        residualRepair: false,
+        slashCompletionRows: [],
+        styledPopupWithoutViewportPaint: false
       }
     ]
   );

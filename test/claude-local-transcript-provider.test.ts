@@ -1331,7 +1331,8 @@ for (const [version, suffix] of [
   ["2.1.263", 263],
   ["2.1.266", 266],
   ["2.1.267", 267],
-  ["2.1.285", 285]
+  ["2.1.285", 285],
+  ["2.1.331", 331]
 ] as const) {
   test(`Claude ${version} transcript supports lifecycle, acceptance, completion, and approval evidence`, (t) => {
     const fixture = createFixture(t, suffix);

@@ -1116,10 +1116,11 @@ test("Codex commit receipt uncertainty is never retried after the native commit"
   assert.equal(native.phase, "idle");
 });
 
-for (const version of ["2.1.266", "2.1.285", "2.1.295", "3.0.1"] as const) {
+for (const version of ["2.1.266", "2.1.285", "2.1.331", "2.1.295", "3.0.1"] as const) {
   test(`Claude ${version} switch uses literal session-only s and never mutates defaults`, async () => {
     const plan = planTerminalModelControl(probeTerminalModelControl("claude", version));
     const native = new FakeModelTerminal("claude", {
+      claude331: version === "2.1.331",
       currentModel: "opus",
       currentEffort: "high",
       defaultModel: "opus",
@@ -1348,6 +1349,7 @@ class FakeModelTerminal {
   readonly initialResidual?: "profiled_command_popup" | "bare_command";
   readonly materializeBareCommand: boolean;
   readonly codexFullscreen: boolean;
+  readonly claude331: boolean;
   readonly claudeEffortsByModel: Readonly<Record<
     string, readonly TerminalModelReasoningEffort[]
   >>;
@@ -1385,6 +1387,7 @@ class FakeModelTerminal {
       initialResidual?: "profiled_command_popup" | "bare_command";
       materializeBareCommand?: boolean;
       codexFullscreen?: boolean;
+      claude331?: boolean;
       claudeEffortsByModel?: Readonly<Record<
         string, readonly TerminalModelReasoningEffort[]
       >>;
@@ -1402,6 +1405,7 @@ class FakeModelTerminal {
     this.initialResidual = options.initialResidual;
     this.materializeBareCommand = options.materializeBareCommand ?? false;
     this.codexFullscreen = options.codexFullscreen ?? false;
+    this.claude331 = options.claude331 ?? false;
     this.claudeEffortsByModel = options.claudeEffortsByModel ?? {
       opus: ["low", "medium", "high", "xhigh", "max"],
       sonnet: ["low", "medium", "high", "xhigh", "max"],
@@ -1574,10 +1578,9 @@ class FakeModelTerminal {
         ] ?? [];
         assert.ok(efforts.length > 0);
         const delta = key === "Right" ? 1 : -1;
-        this.currentEffort = efforts[
-          (efforts.indexOf(this.currentEffort) + delta + efforts.length) %
-          efforts.length
-        ];
+        const next = efforts.indexOf(this.currentEffort) + delta;
+        if (this.claude331) assert.ok(efforts[next], "2.1.331 cannot wrap past an effort endpoint");
+        this.currentEffort = efforts[(next + efforts.length) % efforts.length];
         return;
       }
       assert.equal(key, "s");
@@ -1709,7 +1712,8 @@ class FakeModelTerminal {
       this.models()[this.selectedModelIndex]
     ] ?? [];
     return [...prefix, "▔".repeat(80), "   Select model",
-      "   Switch between Claude models.",
+      this.claude331 ? "  Your pick is the default for new sessions. For other models, use --model."
+        : "   Switch between Claude models.",
       "     1. Default (recommended)  Use the default model (currently Claude Opus)",
       ...this.models().map((model, index) =>
         `${index === this.selectedModelIndex ? "   ❯" : "    "} ${index + 2}. provider-model${model === this.currentModel ? " ✔" : ""}  Custom ${model[0].toUpperCase()}${model.slice(1)} model`
@@ -1717,7 +1721,8 @@ class FakeModelTerminal {
       ...(efforts.length > 0 ? [
         `   ${effortLabels[this.currentEffort as keyof typeof effortLabels]} effort${this.currentEffort === "high" ? " (default)" : ""} ←/→ to adjust`
       ] : []),
-      "   Enter to set as default · s to use this session only · Esc to cancel"
+      this.claude331 ? "  s to use this session only · Enter to save · Esc to cancel"
+        : "   Enter to set as default · s to use this session only · Esc to cancel"
     ].join("\n");
   }
 
@@ -1758,4 +1763,46 @@ for (const version of ["0.164.0", "0.165.0", "0.166.0", "0.167.0", "0.169.0", "0
   }
   assert.equal(observeCodexIdleModel(ready.replace(" high ", " default "), plan), undefined);
   assert.equal(observeCodexIdleModel(ready.replace("Ask Codex to do anything", "draft"), plan), undefined);
+});
+
+test("2.1.331 inline /model and tclaude custom model require the native session-only footer", async () => {
+  const { exactClaudeModelControlComposerCapture } = await import("../src/terminal-composer-classifier.js");
+  const plan = planTerminalModelControl(probeTerminalModelControl("claude", "2.1.331"));
+  const popup = [
+    "─".repeat(100), "❯ /model", "─".repeat(100),
+    "  ❯ /model                      Switch model (currently claude-glm-5.4[1m])",
+    "    /effort                     Set the model's effort level"
+  ].join("\n");
+  assert.ok(exactClaudeModelControlComposerCapture(popup, plan, "/model"));
+  assert.equal(exactClaudeModelControlComposerCapture(popup.replace("❯ /model", "  /model"), plan, "/model"), undefined);
+  assert.equal(exactClaudeModelControlComposerCapture(popup, CLAUDE_PLAN, "/model"), undefined);
+  const screen = [
+    "─".repeat(120),
+    "  Select model",
+    "  Your pick is the default for new sessions. For other models, use --model.",
+    "",
+    "    1. Default (recommended)  Use the default model (currently Opus 5.5) · $4/$20 per Mtok",
+    "    2. Opus 5.5               Custom Opus model (claude-opus-5-5[1m])",
+    "    3. Fable                  Fable 5.2 · Most capable for your hardest and longest-running tasks · $8/$40 per Mtok",
+    "    4. Sonnet 5.5             Custom Sonnet model (claude-sonnet-5-5[1m])",
+    "    5. Haiku 5.5              Custom Haiku model (claude-haiku-5-5)",
+    "  ❯ 6. claude-glm-5.4[1m] ✔   Custom model",
+    "  ● High effort (default) ←/→ to adjust",
+    "  s to use this session only · Enter to save · Esc to cancel"
+  ].join("\n");
+  const picker = observeTerminalModelControl(plan, screen);
+  assert.equal(picker.state, "claude_model_picker");
+  if (picker.state !== "claude_model_picker") return;
+  assert.equal(picker.currentModel, "claude-glm-5.4-1m");
+  assert.deepEqual(picker.rows.map(row => row.id),
+    ["opus-5.5-1m", "sonnet-5.5-1m", "haiku-5.5", "claude-glm-5.4-1m"]);
+  assert.deepEqual(modelControlSelectModelKeys(picker, "opus-5.5-1m"), Array(4).fill("Up"));
+  assert.equal(observeTerminalModelControl(CLAUDE_PLAN, screen).state, "ambiguous");
+  for (const altered of [
+    screen.replace("s to use this session only", "s to save"),
+    screen.replace("Custom model", "Unknown"),
+    screen.replace("←/→ to adjust", "Enter to adjust"),
+    screen.replace("  ● High", "  ↓ 1 more\n  ● High"),
+    screen.replace("    3. Fable", "    4. Fable")
+  ]) assert.equal(observeTerminalModelControl(plan, altered).state, "ambiguous");
 });

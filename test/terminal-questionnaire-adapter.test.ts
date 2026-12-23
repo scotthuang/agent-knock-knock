@@ -839,7 +839,7 @@ test("Claude 2.1.285 observed native question keeps the proven numeric single di
   }
 });
 
-for (const version of ["2.1.266", "2.1.267", "2.1.285", "2.1.296", "3.0.0"] as const) {
+for (const version of ["2.1.266", "2.1.267", "2.1.285", "2.1.331", "2.1.296", "3.0.0"] as const) {
   test(`Claude ${version} keeps the exact questionnaire state machine under a version-bound profile`, () => {
     const profile = claudeNativeQuestionnaireProfile(version);
     assert.equal(profile, CLAUDE_NATIVE_QUESTIONNAIRE_PROFILES[version] ??
@@ -882,7 +882,7 @@ for (const version of ["2.1.266", "2.1.267", "2.1.285", "2.1.296", "3.0.0"] as c
 
 test("Claude named-session bottom border is recognized by its exact UI shape", () => {
   const border = "─".repeat(121) + " AKK-CC285-compat ─";
-  for (const version of ["2.1.267", "2.1.285", "2.1.296"]) {
+  for (const version of ["2.1.267", "2.1.285", "2.1.331", "2.1.296"]) {
     for (const fixture of [CLAUDE_SINGLE_SELECT, CLAUDE_CUSTOM_TEXT_EDIT, CLAUDE_FINAL_REVIEW]) {
       const plain = actionable(inspectNativeQuestionnaire({
         agent: "claude", version, screen: fixture

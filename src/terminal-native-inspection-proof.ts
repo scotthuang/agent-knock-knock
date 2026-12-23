@@ -150,6 +150,13 @@ export function exactClaudeNativeInspectionComposerCapture(
   ) {
     return undefined;
   }
+  if (plan.behaviorProfile === "claude-code-2.1.331-native-status") {
+    const popup = claude331SlashPopup(frame);
+    if (!popup || !closedClaudeNativeStatusSuggestionsMatch(
+      popup.rows, CLAUDE_NATIVE_STATUS_POPUP_BY_PROFILE[plan.behaviorProfile]
+    )) return undefined;
+    return { kind: "exact_slash_popup", digest: popup.digest };
+  }
   let kind: TerminalNativeInspectionMaterializationKind;
   if (trailing.length === 0 || claudeNativeInspectionTrailingIsFooter(trailing)) {
     kind = "exact_slash_composer";
@@ -181,6 +188,35 @@ export function exactClaudeNativeInspectionComposerCapture(
     digest: createHash("sha256")
       .update(lines.slice(openIndex, closeIndex + 1).concat(trailing).join("\n"))
       .digest("hex")
+  };
+}
+
+/** 2.1.331 renders a selected first suggestion below the inline composer
+ * or directly above the fullscreen composer. Include it in the settle proof. */
+export function claude331SlashPopup(
+  frame: NonNullable<ReturnType<typeof exactClaudeComposerFrame>>
+): { rows: string[]; digest: string } | undefined {
+  const { lines, openIndex, trailing } = frame;
+  const above = knownClaudeComposerFooter(trailing);
+  let start = openIndex;
+  if (above) {
+    while (start > 0 && openIndex - start < 32 &&
+        /^ {2,}\S/u.test(lines[start - 1])) start--;
+  }
+  const popup = above ? lines.slice(start, openIndex) : trailing;
+  if (!popup.length || popup.length > 32 || !/^  ❯ \//u.test(popup[0])) return undefined;
+  const rows: string[] = [];
+  for (const [index, line] of popup.entries()) {
+    if ((index === 0 || /^    \//u.test(line)) &&
+        /^\/[a-z][a-z0-9-]*\s{2,}\S/u.test(line.slice(4))) {
+      rows.push(line.slice(4).trim().replace(/\s+/gu, " "));
+    } else if (rows.length && /^ {32}\S/u.test(line)) {
+      rows[rows.length - 1] += " " + line.trim().replace(/\s+/gu, " ");
+    } else return undefined;
+  }
+  return {
+    rows,
+    digest: createHash("sha256").update(lines.slice(start).join("\n")).digest("hex")
   };
 }
 
@@ -289,6 +325,7 @@ const MODE = /^(?:[⏵⏴⏸]{1,2}\s+(?:manual mode|auto mode|accept edits|bypas
 const HINT = /^(?:\? for shortcuts|shift\+tab to cycle|[1-9]\d* shells?|esc to interrupt|← for (?:agents|ag…)|(?:↓ to manage|\(↓ to manage\)))$/u;
 const COUNTED_AGENTS = / · ← (?:1 agent|(?:[2-9]|[1-9]\d|99\+) agents)$/u;
 const PASTE_DELETED_HINT = / {2,}ctrl\+y to paste deleted text$/u;
+const RIGHT_EFFORT = / {2,}[●○◐◉◈] (?:low|medium|high|xhigh|max) · \/effort$/iu;
 
 /** Closed native vocabulary; joining wrapped rows never licenses unknown text. */
 export function knownClaudeComposerFooter(lines: readonly string[]): boolean {
@@ -296,12 +333,13 @@ export function knownClaudeComposerFooter(lines: readonly string[]): boolean {
   // undo hint. Only the captured idle layout grants this additional proof.
   if (lines.length === 1) {
     const row = lines[0].trim();
-    const mode = row.replace(PASTE_DELETED_HINT, "").replace(COUNTED_AGENTS, "");
+    const mode = row.replace(RIGHT_EFFORT, "").replace(PASTE_DELETED_HINT, "").replace(COUNTED_AGENTS, "");
     if (mode !== row && mode !== "? for shortcuts" && MODE.test(mode)) return true;
   }
   // 2.1.303 right-aligns this native hint beside the mode footer. A separate
   // unknown notification row is not covered by this exact layout proof.
   const rows = lines.map(line => line.trim()
+    .replace(RIGHT_EFFORT, "")
     .replace(/\s{2,}(?:100|[1-9]?\d)% context used\s*$/u, "")
     .replace(/\s{2,}new task\? \/clear to save \d+(?:\.\d)?[kmbt]? tokens\s*$/u, ""))
     .filter(line => !AUXILIARY.test(line));
