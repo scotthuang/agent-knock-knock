@@ -1101,7 +1101,7 @@ function claudeInjectedPasteAuxiliaryFooterMatches(
     line === "✘ Auto-update failed · Run claude doctor"
   ).length;
   const effort = lines.filter((line) =>
-    /^[●○◐◉] (?:low|medium|high|xhigh|max|ultracode) · \/effort$/u
+    /^(?:◈ max|[●○◐◉] (?:low|medium|high|xhigh|max|ultracode)) · \/effort$/u
       .test(line)
   ).length;
   return autoUpdate <= 1 && effort <= 1 &&

@@ -54,6 +54,7 @@ test("Claude 2.1.331 right-aligned effort cannot hide an occupied stash", () => 
   assert.equal(claudeUserExplicitReadiness([composer, mode + effort].join("\n")).ready, true);
   for (const screen of [
     [composer, mode + "     › stashed" + effort],
+    [composer, mode + "     › stashed    Debug" + effort],
     ["  Draft restored · › stashed" + effort, composer, mode]
   ]) {
     assert.equal(claudeUserExplicitReadiness(screen.join("\n")).reason, "stash_not_empty");
@@ -340,6 +341,13 @@ test("Claude injected-paste proof binds the placeholder to the payload line coun
     "                              ● high · /effort"
   ].join("\n");
 
+  const max = screen.replace("● high", "◈ max");
+  const inline = max.replace(/✘ Auto-update failed[^\n]+\n +/u, "");
+  for (const frame of [inline, max]) {
+    assert.equal(exactClaudeInjectedPastePlaceholderCapture(frame, request)?.pasteId, 7);
+    assert.equal(exactClaudeInjectedPastePlaceholderCapture(frame + " other text", request), undefined);
+    assert.equal(exactClaudeInjectedPastePlaceholderCapture(frame.replace("◈ max", "◈ unknown"), request), undefined);
+  }
   const capture = exactClaudeInjectedPastePlaceholderCapture(screen, request);
   assert.equal(capture?.state, "exact_injected_paste_placeholder");
   assert.equal(capture?.pasteId, 7);

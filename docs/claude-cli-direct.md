@@ -53,7 +53,9 @@ and return to an empty prompt before trying again.
 
 The model picker stops at Low and Max. AKK verifies the intervening effort
 values for each offered model and restores the initial highlight before
-moving on. Use only the IDs returned by the current catalog. For example,
+moving on. This profile expects Low, Medium, High, xHigh and Max. A missing
+effort row or a different sequence can stop catalog discovery before selection.
+Use only the IDs returned by the current catalog. For example,
 the custom `claude-glm-5.4[1m]` row appears as `claude-glm-5.4-1m`. The
 session-only action uses `s`. Enter inside this picker would save a default.
 

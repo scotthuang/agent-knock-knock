@@ -320,7 +320,7 @@ export function exactClaudeComposerFrame(screen: string): {
 }
 
 const STASH = /\s+(?:Draft restored\s*·\s*)?› stashed\s*$/u;
-const AUXILIARY = /^(?:(?:Draft restored\s*·\s*)?› stashed|[●○◐◉]\s+(?:low|medium|high|xhigh|max|ultracode)\s*·\s*\/effort)$/iu;
+const AUXILIARY = /^(?:(?:Draft restored\s*·\s*)?› stashed|◈ max · \/effort|[●○◐◉]\s+(?:low|medium|high|xhigh|max|ultracode)\s*·\s*\/effort)$/iu;
 const MODE = /^(?:[⏵⏴⏸]{1,2}\s+(?:manual mode|auto mode|accept edits|bypass permissions|plan mode|don't ask) on(?:\s+\(shift\+tab to cycle\))?|\? for shortcuts)$/u;
 const HINT = /^(?:\? for shortcuts|shift\+tab to cycle|[1-9]\d* shells?|esc to interrupt|← for (?:agents|ag…)|(?:↓ to manage|\(↓ to manage\)))$/u;
 const COUNTED_AGENTS = / · ← (?:1 agent|(?:[2-9]|[1-9]\d|99\+) agents)$/u;
@@ -328,7 +328,9 @@ const PASTE_DELETED_HINT = / {2,}ctrl\+y to paste deleted text$/u;
 const RIGHT_EFFORT = / {2,}[●○◐◉◈] (?:low|medium|high|xhigh|max) · \/effort$/iu;
 
 export function claudeStashBadgeVisible(line: string): boolean {
-  return /›\s+stashed\s*$/u.test(line.trimEnd().replace(RIGHT_EFFORT, ""));
+  // Mirror the footer parser's optional Debug suffix after removing the effort column.
+  const footer = line.trimEnd().replace(RIGHT_EFFORT, "").replace(/\s+Debug$/u, "");
+  return /›\s+stashed\s*$/u.test(footer);
 }
 
 /** Closed native vocabulary; joining wrapped rows never licenses unknown text. */
