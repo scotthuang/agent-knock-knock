@@ -42,6 +42,14 @@ if (!invocation.live && !process.exitCode) {
   );
 }
 
+if (!process.exitCode) {
+  process.stdout.write(
+    "\nAfter public package, registration and market checks, run " +
+    'npm run release:finish -- "$RUN" from outside the release workspace. ' +
+    "This verifies the saved receipts and cleans disposable build outputs.\n"
+  );
+}
+
 function runNpmScript(script, forwardedArgs = []) {
   process.stdout.write(`\nAKK release gate: npm run ${script}\n`);
   const result = spawnSync(

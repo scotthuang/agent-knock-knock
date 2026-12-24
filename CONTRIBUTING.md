@@ -73,7 +73,9 @@ not automatically promote a prerelease DSH connector to `latest`. A separately
 reviewed DSH recommendation may use the explicit tag-only procedure below;
 the RC version remains an RC.
 
-1. Check npm for all three candidate versions. Bump both connector versions and
+1. For a local release, create a [private workspace](#local-release-workspace)
+   with `RUN="$(npm run --silent release:workspace)"` and retain the path.
+   Check npm for all three candidate versions. Bump both connector versions and
    constants, align their exact core dependencies and lockfiles, update release
    notes, and run `npm run skill:sync`. Test against the candidate core tarball
    in isolation when it is not published yet; do not commit local file dependencies.
@@ -98,6 +100,10 @@ the RC version remains an RC.
    published artifacts, and perform clean-install/tool-registration checks.
    Verify that connector installations resolve the new core, not merely that
    the connector's own version changed. Report ClawHub independently.
+5. Verify the public DSH market entry with the official parser and search.
+   Once all checks using the local workspace have exited, run
+   `npm run release:finish -- "$RUN"` from the original checkout. Include the
+   cleanup result in the release handoff.
 
 An interrupted release can leave some versions published. The release preflight
 allows an existing connector only when its registry dependency already matches
@@ -106,6 +112,58 @@ republishing it or prove its artifact matches: compare the existing tarball and
 integrity before resuming only the missing publication. Network/authentication
 errors are inconclusive, not proof that a version is free. Do not declare the
 release complete while either connector remains on the previous core.
+
+### Local release workspace
+
+Use one generated directory per coordinated release. Reuse its path on
+resumption. Keep the working repository, installed plugins, credentials and
+rollback backups outside the disposable trees. Run the final check from the
+original repository. It verifies local copies of the publication evidence and
+automatically removes temporary outputs on success. The pre-publication tests
+and individual npm publishes finish too early to do this safely.
+
+```bash
+# Before preparing the isolated build
+RUN="$(npm run --silent release:workspace)" || exit 1
+printf '%s\n' "$RUN"
+# After the market check in step 5, optionally preview the exact paths
+npm run release:finish -- "$RUN" --dry-run
+npm run release:finish -- "$RUN"
+```
+
+Save the following evidence relative to `$RUN`. See
+[`test/release-workspace.test.ts`](test/release-workspace.test.ts) for the
+exact JSON fields. Use the real verifier outputs for each release.
+
+| Retained evidence | Required checks |
+| --- | --- |
+| `artifacts/verification.json`, `artifacts/*.tgz`, `public/*.tgz` | Frozen and downloaded SHA-256 for core, Pi and DSH |
+| `public/{core,pi,dsh}-verification.json`, `public/github-release-verification.json` | npm versions, tags, core pins, GitHub release commits and asset hashes |
+| `public-<kind>-<suffix>/result.json` | Clean install and registration for each package, including core file counts and hashes |
+| `clawhub-live-receipt/receipt.json` | Matching core upload accepted or verified. A pending scan is reported separately |
+| `market-public-verification.json` | Public DSH default version, exact install spec, compatibility and real market search |
+
+Use `core`, `pi` or `dsh` for `<kind>` and eight characters from `[a-z0-9_]`
+for each random `<suffix>`. Cleanup verifies each installation's
+`package.json` name before removing its `node_modules`.
+
+| Temporary install directory | Package name |
+| --- | --- |
+| `public-<kind>-<suffix>/prefix` | `private-release-smoke` |
+| `isolated-host-<kind>` | `release-host-dependency-cache` |
+| `unpack-verified-<suffix>/<kind>` | `isolated-archive-load-probe` |
+
+Point the isolated smoke installs at `$RUN/public-smoke-npm-cache` or
+`$RUN/public-smoke-npm-cache-<kind>` with a per-command `--cache` option.
+Only the `_cacache` subdirectory is disposable. For clean AKK Git checkouts
+such as `$RUN/source`, cleanup also clears ignored `node_modules`, `dist` and
+connector build outputs. Logs, lockfiles, source, archives and receipts stay
+in place.
+
+The command records removed paths in `$RUN/release-cleanup.json`. Repeating a
+completed run leaves any new files alone. Missing evidence, a dirty checkout
+or a symlink in a target path stops cleanup. Resolve the specific failure and
+resume the same run. Keep the evidence if publication or cleanup is interrupted.
 
 ## Recommend an existing DSH connector on npm latest
 
