@@ -109,6 +109,8 @@
     "test:profile": "npm run build && node scripts/profile-test-tier.js",
     "test:release": "node scripts/run-release-tests.js",
     "test:release:live": "node scripts/run-release-tests.js --live",
+    "release:workspace": "node scripts/release-workspace.js create",
+    "release:finish": "node scripts/release-workspace.js finish",
     "clawhub:validate": "npm run build && clawhub --workdir . package validate . --out .clawhub-validation --runtime --allow-execute --no-mock-sdk",
     "clawhub:dry-run": "npm run build && clawhub package publish . --family code-plugin --owner scotthuang --tags latest --topics tmux,herdr,codex,claude-code,agent-orchestration --dry-run",
     "compat:openclaw": "npm run build && node scripts/verify-openclaw-compatibility.js",

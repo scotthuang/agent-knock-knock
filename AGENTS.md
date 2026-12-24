@@ -15,8 +15,10 @@ not change the test execution policy below.
 
 ## Coordinated package releases
 
+- For each local coordinated release, start with `RUN="$(npm run --silent release:workspace)"` and save that path for resumption. Keep disposable checkouts, installs, npm caches and receipts in that run as described in [CONTRIBUTING.md](CONTRIBUTING.md#local-release-workspace). Keep rollback backups outside disposable directories.
 - Every core release must also publish updated Pi and DeepSeek Harness connector packages. Update both exact core dependencies, lockfiles, connector versions/constants, generated Skills, and release notes; connector version numbers remain independent.
 - Do not reuse a published connector version that pins an older core. Verify all candidate versions before publishing, publish core first, then Pi and DSH with their existing stable/prerelease dist-tags, and verify registry metadata plus clean-install artifacts for all three.
 - A core-only publication is a partial release, not a completed coordinated release. Report channel failures separately and resume from registry evidence without republishing immutable versions. See [CONTRIBUTING.md](CONTRIBUTING.md#coordinated-package-releases).
+- Always finish a verified local coordinated release with `npm run release:finish -- "$RUN"` from outside the run after the last installation and market check exits. Report the cleanup receipt or the specific blocker. Keep incomplete runs for recovery. Never republish, remove backups, or sweep older directories to work around a cleanup failure.
 
 - Publishing a new prerelease connector still defaults to `next`. An explicitly reviewed DSH recommended release may separately be promoted to `latest` with a dist-tag-only operation; it remains an RC. This does not trigger a core/Pi release or relax publication gates. Preserve other tags and verify the existing artifact and exact core pin before and after promotion; see the DSH promotion procedure in CONTRIBUTING.md.
