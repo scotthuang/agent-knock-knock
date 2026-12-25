@@ -143,7 +143,9 @@ export function sessionHeaderIdentity(header: unknown): SessionIdentity {
   for (const field of ["cwd", "parentSession", "agentPreset"] as const) {
     if (header[field] !== undefined && !text(header[field])) throw new Error("DSH immutable Session header is invalid");
   }
-  if (header.origin !== undefined && header.origin !== "subagent") throw new Error("DSH immutable Session origin is invalid");
+  if (header.origin !== undefined && header.origin !== "subagent" && header.origin !== "side" && header.origin !== "rewind") {
+    throw new Error("DSH immutable Session origin is invalid");
+  }
   if (header.delegationDepth !== undefined && (!Number.isSafeInteger(header.delegationDepth) || (header.delegationDepth as number) < 0)) {
     throw new Error("DSH immutable Session lineage is invalid");
   }

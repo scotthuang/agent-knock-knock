@@ -16,6 +16,12 @@ test("session authority changes with immutable generation and lineage, not logic
   for (const change of [{ createdAt: 1001 }, { cwd: "/other" }, { parentSession: "parent", isSeeded: true }, { agentPreset: "another" }]) {
     assert.notEqual(sessionHeaderIdentity({ ...header, ...change }).headerFingerprint, original.headerFingerprint);
   }
+  const origins = [undefined, "subagent", "side", "rewind"];
+  const fingerprints = origins.map((origin) => sessionHeaderIdentity({
+    ...header, parentSession: "parent", isSeeded: true, origin,
+  }).headerFingerprint);
+  assert.equal(new Set(fingerprints).size, origins.length);
+  assert.throws(() => sessionHeaderIdentity({ ...header, origin: "unknown" }), /origin/u);
   assert.throws(() => sessionHeaderIdentity({ id: header.id }), /header/u);
   assert.equal(createDshRecoveryHostPorts({}, "/unused"), undefined);
   assert.equal(createDshRecoveryHostPorts({ get: () => undefined }, "/unused"), undefined);

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Real published Host/connector/core; synthetic CLI data, no model or transport.
+// Installed Host, connector and core; synthetic CLI data, no model or transport.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -26,7 +26,7 @@ const hostAdapterEntry = coreManifest.exports["./host-adapter"].import;
 assert.equal(typeof hostAdapterEntry, "string");
 const launcherManifestPath = requireRoot.resolve("@deepseek-ai/dsh/package.json");
 const launcher = JSON.parse(fs.readFileSync(launcherManifestPath, "utf8"));
-assert.equal(launcher.version, "0.2.2-rc.5");
+assert.equal(launcher.version, "0.3.0-rc.5");
 const requireLauncher = createRequire(launcherManifestPath);
 const anchor = requireLauncher.resolve("@deepseek-ai/dsh-base/package.json");
 const requireHost = createRequire(anchor);
@@ -45,14 +45,14 @@ const launcherBin = path.resolve(path.dirname(launcherManifestPath),
   typeof launcher.bin === "string" ? launcher.bin : launcher.bin.dsh);
 const runtime = await connector.loadSupportedDeepSeekHarnessRuntime(
   connector.createDeepSeekHarnessManifestResolver(launcherBin));
-assert.equal(runtime.version, "0.2.2-rc.5");
+assert.equal(runtime.version, "0.3.0-rc.5");
 assert.equal(runtime.supportsCallbackRecovery, true);
 const [{ Context }, { AgentRegistry }, { CommandRuntime }, llm, { SkillRegistry },
-  { default: SystemPrompt }, { ToolRuntime }, { NativeToolExecutor }, coreExports] = await Promise.all([
+  { default: SystemPrompt }, { ToolRuntime, projectToolSchema }, { NativeToolRegistry }, coreExports] = await Promise.all([
   loadHost("@deepseek-ai/cordis"), loadHost("@deepseek-ai/dsh-agent"),
   loadHost("@deepseek-ai/dsh-commands"), loadHost("@deepseek-ai/dsh-llm"),
   loadHost("@deepseek-ai/dsh-skill"), loadHost("@deepseek-ai/dsh-system-prompt"),
-  loadHost("@deepseek-ai/dsh-tools"), loadHost("@deepseek-ai/dsh-tool-executor-native"),
+  loadHost("@deepseek-ai/dsh-tools"), loadHost("@deepseek-ai/dsh-tool-registry-native"),
   import(pathToFileURL(path.resolve(path.dirname(coreManifestPath), hostAdapterEntry)).href),
 ]);
 const relay = path.join(sandbox, "fixture-relay.mjs");
@@ -80,9 +80,9 @@ const skill = fs.readFileSync(path.join(packageRoot, "skills/agent-knock-knock/S
 const names = adapter.tools.map(tool => tool.name);
 const handshake = adapter.verifyCapabilityHandshake(skill, names);
 const ctx = new Context();
-new SystemPrompt(ctx, {});
+new SystemPrompt(ctx, SystemPrompt.Config({}));
 new ToolRuntime(ctx);
-ctx.tools.setExecutor(new NativeToolExecutor(ctx));
+ctx.tools.setRoot(new NativeToolRegistry());
 new AgentRegistry(ctx);
 new CommandRuntime(ctx);
 new SkillRegistry(ctx);
@@ -93,7 +93,7 @@ try {
     createHostAdapter: () => ({ ...adapter, lifecycle: { start() {}, async stop() {} } }),
     createCallbackIpcServer: () => ({ async start() {}, async stop() {} }),
   });
-  assert.deepEqual(ctx.tools.schemas().map(tool => tool.name), names);
+  assert.deepEqual(ctx.tools.getAll().map(tool => projectToolSchema(tool, true).name), names);
   const agent = { id: "fixture-controller", session: { id: "fixture-controller" }, status: "idle", ctx };
   detach = ctx.agents.enter(agent);
   const invoke = async (name, args, id) => {
@@ -121,7 +121,7 @@ try {
     list_projection: list.projection.version, exact_status: true,
     limits: ["synthetic CLI discovery and progress", "SDK registration, not a running Web server",
       "no lifecycle worker or callback transport", "no model, paid task or external channel",
-      "seven older accepted Hosts not retested"] }, null, 2));
+      "eight older accepted Hosts not retested"] }, null, 2));
 } finally {
   detach?.(); await dispose?.(); await adapter.lifecycle.stop(); await ctx.fiber.dispose();
   fs.rmSync(sandbox, { recursive: true, force: true });

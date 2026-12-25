@@ -19,6 +19,12 @@ tests, lockfile, bundle manifest, and connector-specific release tag.
 
 ## Compatibility
 
+**Source build only** — DSH Web `0.3.0-rc.5` with Cordis `4.2.1` requires
+the [local build](#local-development) from this checkout. The published
+`0.1.0-rc.48` predates this Host. The new build detects persistent callback
+recovery through `@deepseek-ai/dsh-session-store` and preserves each side
+conversation and rewind session as a distinct callback destination.
+
 Connector **0.1.0-rc.48** pins AKK **0.16.34** in its package and lockfile,
 including scoped persistent callback recovery and verified running-process
 Codex version discovery for Codex CLI 0.180.0. It exposes that runtime's 27 semantic tools,
@@ -59,12 +65,13 @@ See the [rc.5 compatibility record](https://github.com/scotthuang/agent-knock-kn
 
 | Scope | Declared / validated boundary |
 | --- | --- |
-| Reviewed Web baseline | DSH `0.2.2-rc.5`, Cordis `4.1.0` |
+| Development Web baseline | DSH `0.3.0-rc.5`, Cordis `4.2.1` |
+| Published rc.48 Web baseline | DSH `0.2.2-rc.5`, Cordis `4.1.0` |
 | Previous Web baseline (retained) | DSH `0.2.2-rc.3` |
 | Previously reviewed DSH RCs | `0.1.1-rc.2`, `0.1.5-rc.2`, `0.2.0-rc.2`, `0.2.1-rc.2` |
 | Separate preview coverage | `0.1.2-alpha.1`, `0.2.1-alpha.2` |
-| Accepted Cordis peers | `4.0.1`, `4.0.2`, `4.0.4`, `4.0.5-alpha.1`, `4.0.5`, `4.1.0` (not a continuous range) |
-| Platform / runtime | Resident POSIX Web Host; DSH 0.2.2 requires Node.js `>=24.9.0`; `pnpm` on `PATH` |
+| Accepted Cordis peers | `4.0.1`, `4.0.2`, `4.0.4`, `4.0.5-alpha.1`, `4.0.5`, `4.1.0`, `4.2.1` (exact versions) |
+| Platform / runtime | Resident POSIX Web Host; DSH 0.3.0-rc.5 requires Node.js `^24.22.3` or `>=26.13.1`, DSH 0.2.2 requires `>=24.9.0`; `pnpm` on `PATH` |
 | Outside validated scope | DSH Desktop embedded launcher, headless/one-shot Host, Windows named pipes; newer unlisted DSH releases |
 
 The versioned validation notes below distinguish live Host checks from fixtures
@@ -155,6 +162,9 @@ separately be promoted to `latest`; the current recommendation is rc.24/core
 are unaffected by a tag change.
 
 ### 2. Add the connector to the Web profile
+
+For DSH **0.3.0-rc.5** follow [Local development](#local-development)
+and continue with step 3. The npm command below targets older Hosts.
 
 DSH `0.2.1-rc.2` requires connector `0.1.0-rc.6` or a later release that
 explicitly supports that Host. Connector `0.1.0-rc.5` does not support this RC.
@@ -675,8 +685,9 @@ npm run pack:check
 
 These commands typecheck the connector, run its fast wiring/profile/IPC/schema
 tests, and inspect the package tarball. They do not publish anything. The
-checkout lockfile uses the published DeepSeek Harness `0.2.2-rc.5`
-SDK packages and Cordis `4.1.0`. Its real ToolRuntime regression checks
+checkout lockfile uses the published DeepSeek Harness `0.3.0-rc.5`
+SDK packages and Cordis `4.2.1`. The native registry is installed with
+`ctx.tools.setRoot(new NativeToolRegistry())`. Its real ToolRuntime regression checks
 canonical result rendering, exact Agent ownership, typed questionnaire payloads,
 and rejection before dispatch when targets are ambiguous or stale. This is
 an isolated registry test, not a live-model acceptance claim. The `rc.7`
@@ -732,24 +743,23 @@ use the connector-specific namespace
 `deepseek-harness-v<version>` and are created separately after npm verification.
 
 
-### Verify the released connector on DSH Web 0.2.2-rc.5
+### Verify a release candidate on DSH Web 0.3.0-rc.5
 
-Install the exact public Host and connector into a fresh directory, then run
-[`scripts/smoke-installed.mjs`](https://github.com/scotthuang/agent-knock-knock/blob/deepseek-harness-v0.1.0-rc.48/connectors/deepseek-harness/scripts/smoke-installed.mjs)
-from this release's source checkout:
+For release validation, run the installed-package smoke check from the
+repository root using the candidate tarball and the exact public Host.
 
 ```sh
 smoke_dir="$(mktemp -d)"
+npm pack ./connectors/deepseek-harness --pack-destination "$smoke_dir"
 npm install --prefix "$smoke_dir" --ignore-scripts --no-audit --no-fund \
-  @deepseek-ai/dsh@0.2.2-rc.5 \
-  @scotthuang/agent-knock-knock-deepseek-harness@0.1.0-rc.48
+  @deepseek-ai/dsh@0.3.0-rc.5 "$smoke_dir"/*.tgz
 node connectors/deepseek-harness/scripts/smoke-installed.mjs "$smoke_dir"
 ```
 
-The smoke verifies real launcher-owned SDK resolution, Cordis/native executor,
+The smoke verifies launcher-owned SDK resolution, Cordis, the native registry,
 the pinned public core/Skill handshake and List/Status through the Host batch
 API. Discovery and task content are synthetic fixtures. Lifecycle workers and
 callback transport are disabled; it does not start a Web server, use a model,
-read user sessions, or send a channel message. The other seven allowed Host
+read user sessions, or send a channel message. The other eight allowed Host
 versions, live task-to-callback delivery, downgrade and rolling upgrade are not
 revalidated by this check. Remove only the temporary smoke directory afterward.
