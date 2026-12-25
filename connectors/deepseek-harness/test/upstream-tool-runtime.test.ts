@@ -4,15 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { Context } from "@deepseek-ai/cordis";
-import { AgentRegistry, type Agent } from "@deepseek-ai/dsh-agent";
-import { CommandRuntime } from "@deepseek-ai/dsh-commands";
+import type { Agent } from "@deepseek-ai/dsh-agent";
 import { createUserMessage, ToolCallId } from "@deepseek-ai/dsh-llm";
-import { SkillRegistry } from "@deepseek-ai/dsh-skill";
-import SystemPrompt from "@deepseek-ai/dsh-system-prompt";
-import { NativeToolExecutor } from "@deepseek-ai/dsh-tool-executor-native";
-import { executeNativeTool } from "./runtime-tools.js";
-import { ToolRuntime, assertSupportedJsonSchema } from "@deepseek-ai/dsh-tools";
+import { createNativeToolContext, executeNativeTool } from "./runtime-tools.js";
+import { assertSupportedJsonSchema, projectToolSchema } from "@deepseek-ai/dsh-tools";
 import {
   createHostAdapter,
   type HostAdapterControllerContext,
@@ -27,13 +22,7 @@ import type { AgentRouteTable } from "../src/routes.js";
 // substitute. The AKK executor is captured so this test never operates a user
 // conversation, starts a monitor, or invokes a model.
 test("published DSH ToolRuntime preserves exact targets, typed answers and canonical results", async () => {
-  const ctx = new Context();
-  new SystemPrompt(ctx, {});
-  new ToolRuntime(ctx);
-  ctx.tools.setExecutor(new NativeToolExecutor(ctx));
-  new AgentRegistry(ctx);
-  new CommandRuntime(ctx);
-  new SkillRegistry(ctx);
+  const ctx = createNativeToolContext();
   const acceptedCalls: Array<{
     context: HostAdapterControllerContext;
     name: string;
@@ -58,7 +47,7 @@ test("published DSH ToolRuntime preserves exact targets, typed answers and canon
   try {
     cleanup = await applyWithDependencies(ctx, { pluginConfig: { storeDir: "/private/explicit-dsh-store" } }, {
       async loadSupportedDeepSeekHarnessRuntime() {
-        return { version: "0.2.2-rc.5", createUserMessage, assertSupportedJsonSchema };
+        return { version: "0.3.0-rc.5", createUserMessage, assertSupportedJsonSchema };
       },
       createHostAdapter(options) {
         assert.equal(options.pluginConfig?.storeDir, "/private/explicit-dsh-store");
@@ -72,7 +61,8 @@ test("published DSH ToolRuntime preserves exact targets, typed answers and canon
         };
       },
     });
-    assert.equal(ctx.tools.schemas().length, core.tools.length);
+    const schemas = ctx.tools.getAll().map((tool) => projectToolSchema(tool, true));
+    assert.deepEqual(schemas.map((tool) => tool.name), core.tools.map((tool) => tool.name));
     const agent = {
       id: "controller-exact",
       session: { id: "controller-exact" },
@@ -165,13 +155,7 @@ process.stdout.write(JSON.stringify(process.argv[2] === "list" ? { conversations
   status: "running", delivered: true,
 }));
 `);
-  const ctx = new Context();
-  new SystemPrompt(ctx, {});
-  new ToolRuntime(ctx);
-  ctx.tools.setExecutor(new NativeToolExecutor(ctx));
-  new AgentRegistry(ctx);
-  new CommandRuntime(ctx);
-  new SkillRegistry(ctx);
+  const ctx = createNativeToolContext();
   const header = { id: "session-restored", version: 4, createdAt: 1000, isSeeded: false };
   const identity = sessionHeaderIdentity(header);
   const controllers = ["callback-old-1", "callback-old-2", "callback-old-3", "command-current"];
@@ -207,7 +191,7 @@ process.stdout.write(JSON.stringify(process.argv[2] === "list" ? { conversations
   try {
     cleanup = await applyWithDependencies(ctx, { pluginConfig: { storeDir: storeDirectory } }, {
       async loadSupportedDeepSeekHarnessRuntime() {
-        return { version: "0.2.2-rc.5", createUserMessage, assertSupportedJsonSchema };
+        return { version: "0.3.0-rc.5", createUserMessage, assertSupportedJsonSchema };
       },
       createDshRecoveryHostPorts() {
         return {

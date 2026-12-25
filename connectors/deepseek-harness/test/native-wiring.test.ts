@@ -305,6 +305,9 @@ test("Cordis waits for late recovery services while older API sets keep immediat
     let lifecycleStops = 0;
     let serverStops = 0;
     let sawDurableProfile = false;
+    const adoptions = supportsCallbackRecovery
+      ? [{ watchId: "legacy-watch", historicalProfilePath: path.join(directory, "historical.json") }] : [];
+    let adoptionCalls = 0;
     let mounted!: () => void;
     const mountComplete = new Promise<void>((resolve) => { mounted = resolve; });
     ctx.provide("profileContext", { dir: directory });
@@ -313,9 +316,14 @@ test("Cordis waits for late recovery services while older API sets keep immediat
     ctx.provide("tools", { register: () => () => {} } as never);
     ctx.provide("skills", { register: () => () => {} } as never);
     const parent = ctx.plugin({ inject, apply: (pluginContext) => applyWithDependencies(pluginContext,
-      { pluginConfig: { storeDir: path.join(directory, "store") } }, {
+      { pluginConfig: { storeDir: path.join(directory, "store") }, callbackRecovery: { adoptWatches: adoptions } }, {
         async loadSupportedDeepSeekHarnessRuntime() {
-          return { version: "0.1.2-alpha.1", createUserMessage, assertSupportedJsonSchema, supportsCallbackRecovery };
+          return { version: supportsCallbackRecovery ? "0.3.0-rc.5" : "0.1.2-alpha.1",
+            createUserMessage, assertSupportedJsonSchema, supportsCallbackRecovery };
+        },
+        async adoptLegacyCallbackWatches(options) {
+          assert.deepEqual(options.adoptions, adoptions);
+          adoptionCalls += 1;
         },
         createConnectorProfileResources(_version, _environment, recovery) {
           profileCreates += 1;
@@ -343,6 +351,7 @@ test("Cordis waits for late recovery services while older API sets keep immediat
       await mountComplete;
       assert.equal(profileCreates, 1);
       assert.equal(sawDurableProfile, supportsCallbackRecovery);
+      assert.equal(adoptionCalls, supportsCallbackRecovery ? 1 : 0);
       await parent.dispose();
       assert.equal(profileRemovals, 1);
       assert.equal(lifecycleStops, 1);
