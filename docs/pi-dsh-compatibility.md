@@ -1,5 +1,30 @@
 # Pi and DeepSeek Harness connector compatibility
 
+## DSH Web 0.3.0-rc.5 — connector rc.49
+
+[Connector `0.1.0-rc.49`](../connectors/deepseek-harness/README.md#compatibility)
+on npm `next` adds Web `0.3.0-rc.5` and Cordis `4.2.1`. It pins core
+`0.16.34`. Use Node.js `^24.22.3` or `>=26.13.1` for this Host. The eight
+earlier Web entries remain supported under their existing conditions.
+
+- Recovery checks the launcher-owned `SessionStore.flush` in
+  `@deepseek-ai/dsh-session-store` on 0.3 and `@deepseek-ai/dsh-session` on
+  earlier supported Hosts. The controller, query and store must match the
+  launcher version. Existing Watch adoption still requires explicit authority.
+- Session fingerprints distinguish `side` and `rewind` from ordinary and
+  `subagent` sessions. A new child cannot inherit the parent's callback route.
+- Fast tests exercise the published native tool registry, JSON batches and
+  late Cordis activation with configured Watch adoption. They cover the old
+  recovery layout with fixtures. They do not verify a live model round trip or
+  cross-version delivery of an in-flight task.
+
+On 2026-12-25, a local Web restart with the patched connector on Node.js
+24.24.0 confirmed callback ownership and successful Watch reconciliation for
+terminal, Desktop, Codex CLI and Claude Code. The initial Claude inventory
+timed out and one history cleanup could not acquire the writer lock. A later
+read-only inventory and repeated Watch checks passed with the original reader
+configuration. No live task was sent.
+
 ## Claude Code 2.1.331 terminal controls — core 0.16.34
 
 Pi `0.1.0-poc.42` and DeepSeek Harness `0.1.0-rc.48` on npm `next` pin core `0.16.34`. Both inherit [Claude terminal status and session-only model selection](./claude-cli-direct.md#claude-code-21331-terminal-controls). Host requirements are unchanged.

@@ -4,15 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { Context } from "@deepseek-ai/cordis";
-import { AgentRegistry, type Agent } from "@deepseek-ai/dsh-agent";
-import { CommandRuntime } from "@deepseek-ai/dsh-commands";
+import type { Agent } from "@deepseek-ai/dsh-agent";
 import { createUserMessage, ToolCallId } from "@deepseek-ai/dsh-llm";
-import { SkillRegistry } from "@deepseek-ai/dsh-skill";
-import SystemPrompt from "@deepseek-ai/dsh-system-prompt";
-import { NativeToolExecutor } from "@deepseek-ai/dsh-tool-executor-native";
-import { executeNativeTool } from "./runtime-tools.js";
-import { ToolRuntime, assertSupportedJsonSchema } from "@deepseek-ai/dsh-tools";
+import { createNativeToolContext, executeNativeTool } from "./runtime-tools.js";
+import { assertSupportedJsonSchema } from "@deepseek-ai/dsh-tools";
 import { createHostAdapter } from "@scotthuang/agent-knock-knock/host-adapter";
 
 import { applyWithDependencies } from "../src/index.js";
@@ -38,13 +33,7 @@ test("published DSH and core separate current List from retained Watches", async
     'else if (args[0] === "watches") process.stdout.write(JSON.stringify({ records: [watch], pagination: { has_more: true, next_args: { hours: 24, limit: 1, cursor: "inventory-next" } } }));',
     'else throw new Error("unexpected command: " + args[0]);',
   ].join("\n"));
-  const ctx = new Context();
-  new SystemPrompt(ctx, {});
-  new ToolRuntime(ctx);
-  ctx.tools.setExecutor(new NativeToolExecutor(ctx));
-  new AgentRegistry(ctx);
-  new CommandRuntime(ctx);
-  new SkillRegistry(ctx);
+  const ctx = createNativeToolContext();
   const core = createHostAdapter({
     listProjectionVersion: 5,
     relayPath: relay,
@@ -57,14 +46,14 @@ test("published DSH and core separate current List from retained Watches", async
   try {
     cleanup = await applyWithDependencies(ctx, {}, {
       async loadSupportedDeepSeekHarnessRuntime() {
-        return { version: "0.2.2-rc.5", createUserMessage, assertSupportedJsonSchema };
+        return { version: "0.3.0-rc.5", createUserMessage, assertSupportedJsonSchema };
       },
       createHostAdapter(options) {
         assert.equal(options.listProjectionVersion, 5);
         return { ...core, lifecycle: { ...core.lifecycle, start() {}, async stop() {} } };
       },
     });
-    assert.equal(ctx.tools.schemas().length, 27);
+    assert.equal(ctx.tools.getAll().length, 27);
     const agent = { id: "inventory-owner", session: { id: "inventory-owner" }, status: "idle", ctx } as unknown as Agent;
     const detach = ctx.agents.enter(agent);
     const invoke = (name: string, args: Record<string, unknown>, id: string) => executeNativeTool(ctx, {

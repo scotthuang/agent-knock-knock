@@ -1,7 +1,7 @@
 export const CONNECTOR_NAME = "agent-knock-knock-deepseek-harness";
 export const CONNECTOR_PACKAGE =
   "@scotthuang/agent-knock-knock-deepseek-harness";
-export const CONNECTOR_VERSION = "0.1.0-rc.48";
+export const CONNECTOR_VERSION = "0.1.0-rc.49";
 
 export const DSH_LAUNCHER_PACKAGE = "@deepseek-ai/dsh";
 export const SUPPORTED_DSH_VERSIONS = Object.freeze([
@@ -13,6 +13,7 @@ export const SUPPORTED_DSH_VERSIONS = Object.freeze([
   "0.2.1-rc.2",
   "0.2.2-rc.3",
   "0.2.2-rc.5",
+  "0.3.0-rc.5",
 ] as const);
 export type SupportedDeepSeekHarnessVersion =
   (typeof SUPPORTED_DSH_VERSIONS)[number];

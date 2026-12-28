@@ -50,7 +50,7 @@ test("declares a standalone bundle and the reviewed DSH compatibility set", () =
   assert.deepEqual(lock.packages[""].peerDependencies, manifest.peerDependencies);
   assert.deepEqual(lock.packages[""].dependencies, manifest.dependencies);
   assert.equal(manifest.dsh.bundle.patch, "./cordis.patch.yml");
-  assert.equal(manifest.peerDependencies["@deepseek-ai/cordis"], "4.0.1 || 4.0.2 || 4.0.4 || 4.0.5-alpha.1 || 4.0.5 || 4.1.0");
+  assert.equal(manifest.peerDependencies["@deepseek-ai/cordis"], "4.0.1 || 4.0.2 || 4.0.4 || 4.0.5-alpha.1 || 4.0.5 || 4.1.0 || 4.2.1");
   assert.equal(manifest.peerDependencies["@deepseek-ai/dsh-agent"], supportedRange);
   assert.equal(manifest.peerDependencies["@deepseek-ai/dsh-commands"], supportedRange);
   assert.equal(manifest.peerDependencies["@deepseek-ai/dsh-llm"], supportedRange);
@@ -68,10 +68,12 @@ test("declares a standalone bundle and the reviewed DSH compatibility set", () =
     "@deepseek-ai/dsh-llm",
     "@deepseek-ai/dsh-skill",
     "@deepseek-ai/dsh-tools",
+    "@deepseek-ai/dsh-system-prompt",
+    "@deepseek-ai/dsh-tool-registry-native",
   ]) {
-    assert.equal(manifest.devDependencies[packageName], "0.2.2-rc.5");
+    assert.equal(manifest.devDependencies[packageName], "0.3.0-rc.5");
   }
-  assert.equal(manifest.devDependencies["@deepseek-ai/cordis"], "4.1.0");
+  assert.equal(manifest.devDependencies["@deepseek-ai/cordis"], "4.2.1");
   assert.ok(manifest.files.includes("skills/**/*.md"));
 
   const bundledSkill = fs.readFileSync(
@@ -122,7 +124,7 @@ test("declares a standalone bundle and the reviewed DSH compatibility set", () =
   assert.doesNotMatch(patch, /akk-bind/u);
 });
 
-for (const version of new Set([...SUPPORTED_DSH_VERSIONS, "0.2.2-rc.5"])) {
+for (const version of SUPPORTED_DSH_VERSIONS) {
   test(`accepts one exact launcher-owned DeepSeek Harness ${version} package set`, () => {
     assert.equal(
       assertSupportedDeepSeekHarness(fakeHarnessResolver({ launcherVersion: version })),
@@ -131,18 +133,18 @@ for (const version of new Set([...SUPPORTED_DSH_VERSIONS, "0.2.2-rc.5"])) {
   });
 }
 
-test("rejects an unsupported launcher before inspecting runtime packages", () => {
-  let runtimeReads = 0;
-  const resolver = fakeHarnessResolver({
-    launcherVersion: "0.1.2-alpha.0",
-    onRuntimeRead: () => { runtimeReads += 1; },
+for (const launcherVersion of ["0.1.2-alpha.0", "0.3.0-rc.4", "0.3.0"]) {
+  test(`rejects unreviewed DSH ${launcherVersion} before inspecting runtime packages`, () => {
+    let runtimeReads = 0;
+    const resolver = fakeHarnessResolver({
+      launcherVersion,
+      onRuntimeRead: () => { runtimeReads += 1; },
+    });
+    assert.throws(() => assertSupportedDeepSeekHarness(resolver), (error: Error) =>
+      error.message.endsWith(`@deepseek-ai/dsh is ${launcherVersion}`));
+    assert.equal(runtimeReads, 0);
   });
-  assert.throws(
-    () => assertSupportedDeepSeekHarness(resolver),
-    /@deepseek-ai\/dsh is 0\.1\.2-alpha\.0/u,
-  );
-  assert.equal(runtimeReads, 0);
-});
+}
 
 test("rejects a split launcher-owned DeepSeek Harness runtime package set", () => {
   const resolver = fakeHarnessResolver({
@@ -305,45 +307,64 @@ test("loads runtime helpers from the launcher-owned set instead of connector dev
   }
 });
 
-test("detects recovery by coherent launcher-owned class APIs instead of a version cutoff", async () => {
-  for (const flushMethod of ["flush() {}", ""]) {
-    const fixture = recoveryRuntimeFixture(flushMethod);
-    try {
-      const runtime = await loadSupportedDeepSeekHarnessRuntime(fixture.resolver);
-      assert.equal(runtime.version, "0.1.2-alpha.1");
-      assert.equal(runtime.supportsCallbackRecovery, flushMethod.length > 0);
-    } finally { fixture.remove(); }
-  }
-});
+for (const [version, storePackage] of [
+  ["0.1.2-alpha.1", "@deepseek-ai/dsh-session"],
+  ["0.2.2-rc.5", "@deepseek-ai/dsh-session"],
+  ["0.3.0-rc.5", "@deepseek-ai/dsh-session-store"],
+] as const) {
+  test(`detects recovery through the launcher-owned ${storePackage} on ${version}`, async () => {
+    for (const flushMethod of ["flush() {}", ""]) {
+      const fixture = recoveryRuntimeFixture(version, storePackage, flushMethod);
+      try {
+        const runtime = await loadSupportedDeepSeekHarnessRuntime(fixture.resolver);
+        assert.equal(runtime.version, version);
+        assert.equal(runtime.supportsCallbackRecovery, flushMethod.length > 0);
+      } finally { fixture.remove(); }
+    }
+  });
 
-test("rejects a split optional recovery package before importing it", async () => {
-  const fixture = recoveryRuntimeFixture("flush() {}", "0.1.1-rc.2");
+  test(`rejects a split ${storePackage} before importing it on ${version}`, async () => {
+    const fixture = recoveryRuntimeFixture(version, storePackage, "flush() {}", "0.1.1-rc.2");
+    try {
+      await assert.rejects(loadSupportedDeepSeekHarnessRuntime(fixture.resolver), (error: Error) =>
+        error.message.includes(`coherent DeepSeek Harness ${version} package set; ${storePackage} is 0.1.1-rc.2`));
+    } finally { fixture.remove(); }
+  });
+}
+
+test("DSH 0.3 cannot recover from the session model when the store package is missing", async () => {
+  const fixture = recoveryRuntimeFixture("0.3.0-rc.5", "@deepseek-ai/dsh-session-store");
   try {
-    await assert.rejects(loadSupportedDeepSeekHarnessRuntime(fixture.resolver),
-      /coherent DeepSeek Harness 0\.1\.2-alpha\.1 package set; @deepseek-ai\/dsh-session is 0\.1\.1-rc\.2/u);
+    const runtime = await loadSupportedDeepSeekHarnessRuntime(fixture.resolver);
+    assert.equal(runtime.supportsCallbackRecovery, false);
   } finally { fixture.remove(); }
 });
 
-function recoveryRuntimeFixture(flushMethod: string, sessionVersion = "0.1.2-alpha.1") {
+function recoveryRuntimeFixture(version: string, storePackage: string, flushMethod?: string, storeVersion = version) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-recovery-capability-"));
   const entry = path.join(directory, "bin.js");
-  writePackage(directory, "@deepseek-ai/dsh", "0.1.2-alpha.1");
+  writePackage(directory, "@deepseek-ai/dsh", version);
   fs.writeFileSync(entry, "", "utf8");
   const anchor = path.join(directory, "node_modules", "@deepseek-ai", "dsh-base");
-  writePackage(anchor, "@deepseek-ai/dsh-base", "0.1.2-alpha.1");
+  writePackage(anchor, "@deepseek-ai/dsh-base", version);
   const modules = {
     "@deepseek-ai/dsh-agent": "", "@deepseek-ai/dsh-commands": "", "@deepseek-ai/dsh-skill": "",
     "@deepseek-ai/dsh-llm": "export function createUserMessage() {}",
     "@deepseek-ai/dsh-tools": "export function assertSupportedJsonSchema() {}",
     "@deepseek-ai/dsh-api-session-controller": "export class SessionController { resolveAgent() {} }",
     "@deepseek-ai/dsh-session-query": "export class SessionQueryEngine { observeSession() {} }",
-    "@deepseek-ai/dsh-session": sessionVersion !== "0.1.2-alpha.1"
-      ? "throw new Error('split recovery module must not execute');"
-      : `export class SessionStore { ${flushMethod} }`,
+    // In 0.3 the session model is still installed, but does not own the store.
+    ...(storePackage === "@deepseek-ai/dsh-session-store"
+      ? { "@deepseek-ai/dsh-session": "throw new Error('unexpected legacy recovery import');" } : {}),
   };
+  if (flushMethod !== undefined) {
+    const body = storeVersion !== version
+      ? "throw new Error('split recovery module must not execute');"
+      : `export class SessionStore { get() {} ${flushMethod} }`;
+    writePackage(path.join(anchor, "node_modules", storePackage), storePackage, storeVersion, body);
+  }
   for (const [packageName, body] of Object.entries(modules)) {
-    writePackage(path.join(anchor, "node_modules", packageName), packageName,
-      packageName === "@deepseek-ai/dsh-session" ? sessionVersion : "0.1.2-alpha.1", body);
+    writePackage(path.join(anchor, "node_modules", packageName), packageName, version, body);
   }
   return { resolver: createDeepSeekHarnessManifestResolver(entry),
     remove: () => fs.rmSync(directory, { recursive: true, force: true }) };

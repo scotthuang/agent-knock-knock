@@ -1,7 +1,24 @@
 import assert from "node:assert/strict";
-import type { Context } from "@deepseek-ai/cordis";
-import type { Agent } from "@deepseek-ai/dsh-agent";
+import { Context } from "@deepseek-ai/cordis";
+import { AgentRegistry, type Agent } from "@deepseek-ai/dsh-agent";
+import { CommandRuntime } from "@deepseek-ai/dsh-commands";
 import type { ToolCallId } from "@deepseek-ai/dsh-llm";
+import { SkillRegistry } from "@deepseek-ai/dsh-skill";
+import SystemPrompt from "@deepseek-ai/dsh-system-prompt";
+import { NativeToolRegistry } from "@deepseek-ai/dsh-tool-registry-native";
+import { ToolRuntime } from "@deepseek-ai/dsh-tools";
+
+/** Mount the published DSH 0.3 native registry and the services used by AKK. */
+export function createNativeToolContext(): Context {
+  const ctx = new Context();
+  new SystemPrompt(ctx, SystemPrompt.Config({}));
+  new ToolRuntime(ctx);
+  ctx.tools.setRoot(new NativeToolRegistry());
+  new AgentRegistry(ctx);
+  new CommandRuntime(ctx);
+  new SkillRegistry(ctx);
+  return ctx;
+}
 
 /** Exercise the actual Host executor's raw JSON batch boundary, including parsing. */
 export async function executeNativeTool(ctx: Context, input: {

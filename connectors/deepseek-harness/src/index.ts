@@ -427,10 +427,14 @@ export interface SupportedDeepSeekHarnessRuntime {
   readonly supportsCallbackRecovery?: boolean;
 }
 
-const SESSION_RECOVERY_PACKAGES = Object.freeze([
+const SESSION_RECOVERY_APIS = Object.freeze([
   { name: "@deepseek-ai/dsh-api-session-controller", exportName: "SessionController", method: "resolveAgent" },
   { name: "@deepseek-ai/dsh-session-query", exportName: "SessionQueryEngine", method: "observeSession" },
-  { name: "@deepseek-ai/dsh-session", exportName: "SessionStore", method: "flush" },
+]);
+const LEGACY_SESSION_STORE = "@deepseek-ai/dsh-session";
+const SESSION_STORE = "@deepseek-ai/dsh-session-store";
+const SESSION_RECOVERY_PACKAGES = new Set([
+  ...SESSION_RECOVERY_APIS.map(({ name }) => name), LEGACY_SESSION_STORE, SESSION_STORE,
 ]);
 
 /** @internal Resolve compatibility evidence only from the real DSH launcher tree. */
@@ -474,7 +478,7 @@ export function createDeepSeekHarnessManifestResolver(
     launcherManifest: () => readPackageManifest(launcherManifestPath),
     runtimeAnchorManifest: () => readPackageManifest(runtimeAnchorManifestPath),
     runtimePackageManifest(packageName: string): unknown {
-      if (!SESSION_RECOVERY_PACKAGES.some((item) => item.name === packageName)) assertKnownRuntimePackageName(packageName);
+      if (!SESSION_RECOVERY_PACKAGES.has(packageName)) assertKnownRuntimePackageName(packageName);
       let manifestPath: string;
       try {
         manifestPath = fs.realpathSync(
@@ -498,7 +502,7 @@ export function createDeepSeekHarnessManifestResolver(
       }
     },
     sessionRecoveryPackageEntry(packageName: string): string {
-      if (!SESSION_RECOVERY_PACKAGES.some((item) => item.name === packageName)) {
+      if (!SESSION_RECOVERY_PACKAGES.has(packageName)) {
         throw new Error(`unsupported DeepSeek Harness recovery package ${packageName}`);
       }
       return fs.realpathSync(requireFromRuntimeAnchor.resolve(packageName));
@@ -545,7 +549,12 @@ async function supportsSessionRecovery(
   version: SupportedDeepSeekHarnessVersion,
 ): Promise<boolean> {
   if (!resolver.sessionRecoveryPackageEntry) return false;
-  for (const capability of SESSION_RECOVERY_PACKAGES) {
+  // DSH 0.3 split the store implementation out of the session data model.
+  const storePackage = version.startsWith("0.3.") ? SESSION_STORE : LEGACY_SESSION_STORE;
+  for (const capability of [
+    ...SESSION_RECOVERY_APIS,
+    { name: storePackage, exportName: "SessionStore", method: "flush" },
+  ]) {
     let entry: string;
     let manifest: unknown;
     try {
