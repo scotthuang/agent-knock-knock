@@ -15,7 +15,7 @@ const manifestPath = requireRoot.resolve("@scotthuang/agent-knock-knock-deepseek
 const packageRoot = path.dirname(fs.realpathSync(manifestPath));
 assert.ok(packageRoot.startsWith(root + path.sep), "connector must be inside the isolated install");
 const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-assert.equal(manifest.version, "0.1.0-rc.48");
+assert.equal(manifest.version, "0.1.0-rc.49");
 assert.equal(manifest.dependencies["@scotthuang/agent-knock-knock"], "0.16.34");
 const requireConnector = createRequire(manifestPath);
 const coreManifestPath = requireConnector.resolve("@scotthuang/agent-knock-knock/package.json");

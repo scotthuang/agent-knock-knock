@@ -19,13 +19,13 @@ tests, lockfile, bundle manifest, and connector-specific release tag.
 
 ## Compatibility
 
-**Source build only** — DSH Web `0.3.0-rc.5` with Cordis `4.2.1` requires
-the [local build](#local-development) from this checkout. The published
-`0.1.0-rc.48` predates this Host. The new build detects persistent callback
-recovery through `@deepseek-ai/dsh-session-store` and preserves each side
-conversation and rewind session as a distinct callback destination.
+For **DSH Web 0.3.0-rc.5 with Cordis 4.2.1**, use the exact
+[rc.49 Web installation](#2-add-the-connector-to-the-web-profile).
+The connector checks the launcher's `@deepseek-ai/dsh-session-store` for
+persistent callback recovery and keeps side and rewind sessions distinct.
+The eight previously supported Host versions retain their prior store lookup.
 
-Connector **0.1.0-rc.48** pins AKK **0.16.34** in its package and lockfile,
+Connector **0.1.0-rc.49** pins AKK **0.16.34** in its package and lockfile,
 including scoped persistent callback recovery and verified running-process
 Codex version discovery for Codex CLI 0.180.0. It exposes that runtime's 27 semantic tools,
 including Codex CLI backend and Desktop operations when the selected
@@ -36,7 +36,7 @@ unresolved records.
 A newer root checkout does not silently replace this pinned dependency. This
 RC is published on `next`. The separately reviewed default `latest` remains
 **0.1.0-rc.24 / core 0.16.12** from 2026-11-08; this release does not promote it.
-Install `@next` or **0.1.0-rc.48** for Claude Code 2.1.331. AKK supports the [2.1.331 terminal menus and session-only model selection](https://github.com/scotthuang/agent-knock-knock/blob/v0.16.34/docs/claude-cli-direct.md#claude-code-21331-terminal-controls). AKK can verify managed multiline inputs saved in Claude’s paste cache and deliver the main agent’s final reply after its asynchronous agents complete. When Claude schedules a wakeup for a specific background Bash command, AKK waits for the linked native completion and the final main-agent report. It also follows accepted tasks into background jobs without a private timeline. The connector also keeps following a Claude submission when the initial acceptance read fails. Watch keeps permission and input reminders attached to the original task across mid-turn additions.
+Install `@next` or **0.1.0-rc.49** for Claude Code 2.1.331. AKK supports the [2.1.331 terminal menus and session-only model selection](https://github.com/scotthuang/agent-knock-knock/blob/v0.16.34/docs/claude-cli-direct.md#claude-code-21331-terminal-controls). AKK can verify managed multiline inputs saved in Claude’s paste cache and deliver the main agent’s final reply after its asynchronous agents complete. When Claude schedules a wakeup for a specific background Bash command, AKK waits for the linked native completion and the final main-agent report. It also follows accepted tasks into background jobs without a private timeline. The connector also keeps following a Claude submission when the initial acceptance read fails. Watch keeps permission and input reminders attached to the original task across mid-turn additions.
 Send can append to a verified local Desktop thread while an earlier turn is
 running. Its Watch follows the submitted message ID to the execution turn.
 Explicit Status can read a visible final answer from the verified thread
@@ -65,8 +65,8 @@ See the [rc.5 compatibility record](https://github.com/scotthuang/agent-knock-kn
 
 | Scope | Declared / validated boundary |
 | --- | --- |
-| Development Web baseline | DSH `0.3.0-rc.5`, Cordis `4.2.1` |
-| Published rc.48 Web baseline | DSH `0.2.2-rc.5`, Cordis `4.1.0` |
+| Web baseline for rc.49 | DSH `0.3.0-rc.5`, Cordis `4.2.1` |
+| Previous Web baseline (rc.48) | DSH `0.2.2-rc.5`, Cordis `4.1.0` |
 | Previous Web baseline (retained) | DSH `0.2.2-rc.3` |
 | Previously reviewed DSH RCs | `0.1.1-rc.2`, `0.1.5-rc.2`, `0.2.0-rc.2`, `0.2.1-rc.2` |
 | Separate preview coverage | `0.1.2-alpha.1`, `0.2.1-alpha.2` |
@@ -100,7 +100,7 @@ embedded launcher are outside this connector's validated scope. Existing Codex C
 terminal container when their advertised capability is available. Claude Code
 and terminal-specific operations retain their documented transport conditions;
 see [core compatibility](https://github.com/scotthuang/agent-knock-knock/blob/v0.16.13/README.md#compatibility) and the
-[Pi/DSH validation matrix](https://github.com/scotthuang/agent-knock-knock/blob/deepseek-harness-v0.1.0-rc.48/docs/pi-dsh-compatibility.md). This connector does
+[Pi/DSH validation matrix](https://github.com/scotthuang/agent-knock-knock/blob/deepseek-harness-v0.1.0-rc.49/docs/pi-dsh-compatibility.md). This connector does
 not launch replacement coding processes or create terminal panes.
 
 ## Demo
@@ -163,18 +163,13 @@ are unaffected by a tag change.
 
 ### 2. Add the connector to the Web profile
 
-For DSH **0.3.0-rc.5** follow [Local development](#local-development)
-and continue with step 3. The npm command below targets older Hosts.
-
-DSH `0.2.1-rc.2` requires connector `0.1.0-rc.6` or a later release that
-explicitly supports that Host. Connector `0.1.0-rc.5` does not support this RC.
-For DSH **0.2.2-rc.5** or **0.2.2-rc.3**, install this exact connector version (or verify that
-`@next` still selects it). The bare package currently selects rc.24, which does
-**not** support this Host. Users of older Hosts should inspect the compatibility
-notes rather than treating retained peer entries as a new live acceptance run.
+For DSH **0.3.0-rc.5**, **0.2.2-rc.5** or **0.2.2-rc.3**, install this exact
+connector version or verify that `@next` still selects it. The default npm
+recommendation rc.24 does not support those Hosts. The eight older Host
+versions remain declared, without a fresh live acceptance run for each one.
 
 ```sh
-dsh plugin --profile web add @scotthuang/agent-knock-knock-deepseek-harness@0.1.0-rc.48
+dsh plugin --profile web add @scotthuang/agent-knock-knock-deepseek-harness@0.1.0-rc.49
 ```
 
 Stop the current Web Host cleanly if it is running, then start a fresh process
@@ -481,7 +476,7 @@ exact reviewed version:
 
 ```sh
 dsh plugin --profile web add @scotthuang/agent-knock-knock-deepseek-harness@next
-dsh plugin --profile web add @scotthuang/agent-knock-knock-deepseek-harness@0.1.0-rc.48
+dsh plugin --profile web add @scotthuang/agent-knock-knock-deepseek-harness@0.1.0-rc.49
 ```
 
 Restart the Web Host after either operation. The connector pins the exact AKK
@@ -731,7 +726,7 @@ gate to both connectors. Their package versions are validated independently.
 Publishing additionally requires both explicit flags:
 
 ```sh
-npm run release:check -- --publish --confirm-version 0.1.0-rc.48
+npm run release:check -- --publish --confirm-version 0.1.0-rc.49
 ```
 
 New prereleases publish to `next`; stable publications use `latest`. A reviewed
@@ -743,18 +738,22 @@ use the connector-specific namespace
 `deepseek-harness-v<version>` and are created separately after npm verification.
 
 
-### Verify a release candidate on DSH Web 0.3.0-rc.5
+### Verify the released connector on DSH Web 0.3.0-rc.5
 
-For release validation, run the installed-package smoke check from the
-repository root using the candidate tarball and the exact public Host.
+From the [rc.49 source checkout](https://github.com/scotthuang/agent-knock-knock/tree/deepseek-harness-v0.1.0-rc.49),
+run this isolated check with the public Host and connector.
 
 ```sh
 smoke_dir="$(mktemp -d)"
-npm pack ./connectors/deepseek-harness --pack-destination "$smoke_dir"
 npm install --prefix "$smoke_dir" --ignore-scripts --no-audit --no-fund \
-  @deepseek-ai/dsh@0.3.0-rc.5 "$smoke_dir"/*.tgz
+  @deepseek-ai/dsh@0.3.0-rc.5 @scotthuang/agent-knock-knock-deepseek-harness@0.1.0-rc.49
 node connectors/deepseek-harness/scripts/smoke-installed.mjs "$smoke_dir"
 ```
+
+For pre-publication verification, use a fresh temporary directory. Run
+`npm pack ./connectors/deepseek-harness --pack-destination "$smoke_dir"`
+from the repository root and substitute the single `"$smoke_dir"/*.tgz`
+for the connector spec in the install command.
 
 The smoke verifies launcher-owned SDK resolution, Cordis, the native registry,
 the pinned public core/Skill handshake and List/Status through the Host batch

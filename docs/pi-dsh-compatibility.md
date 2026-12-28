@@ -1,10 +1,11 @@
 # Pi and DeepSeek Harness connector compatibility
 
-## DSH Web 0.3.0-rc.5 — source build
+## DSH Web 0.3.0-rc.5 — connector rc.49
 
-The [DSH connector checkout](../connectors/deepseek-harness/README.md#local-development)
-adds exactly `0.3.0-rc.5` and Cordis `4.2.1`. The published connector rc.48
-still targets Web through `0.2.2-rc.5` and pins the same core, `0.16.34`.
+[Connector `0.1.0-rc.49`](../connectors/deepseek-harness/README.md#compatibility)
+on npm `next` adds Web `0.3.0-rc.5` and Cordis `4.2.1`. It pins core
+`0.16.34`. Use Node.js `^24.22.3` or `>=26.13.1` for this Host. The eight
+earlier Web entries remain supported under their existing conditions.
 
 - Recovery checks the launcher-owned `SessionStore.flush` in
   `@deepseek-ai/dsh-session-store` on 0.3 and `@deepseek-ai/dsh-session` on

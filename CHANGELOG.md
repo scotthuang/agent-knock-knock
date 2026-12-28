@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## DeepSeek Harness 0.1.0-rc.49 — 2026-12-28
+
+- Support [DSH Web 0.3.0-rc.5 with Cordis 4.2.1](docs/pi-dsh-compatibility.md) and its native tool registry. Recovery checks the session store owned by the launcher. Side and rewind sessions keep distinct callback identities.
+- The eight earlier Host versions retain their existing store lookup. This independent connector release pins core `0.16.34` and uses npm `next`. The default recommendation stays at rc.24.
+
 ## 0.16.34 / Pi 0.1.0-poc.42 / DeepSeek Harness 0.1.0-rc.48 — 2026-12-23
 
 - Claude Code 2.1.331 now has dedicated profiles for session controls, native status, questionnaires and model selection. AKK recognizes the updated inline and fullscreen menus and the right-aligned effort indicator. [Compatibility checks and limits](docs/claude-cli-direct.md#claude-code-21331-terminal-controls)
