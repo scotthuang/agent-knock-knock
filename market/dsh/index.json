@@ -33,14 +33,14 @@
       },
       "versions": [
         {
-          "version": "0.1.0-rc.48",
-          "publishTimestamp": 1798016610,
+          "version": "0.1.0-rc.49",
+          "publishTimestamp": 1798448709,
           "source": {
             "type": "npm",
             "registry": "https://registry.npmjs.org"
           },
           "engines": {
-            "dsh": "0.1.1-rc.2 || 0.1.2-alpha.1 || 0.1.5-rc.2 || 0.2.0-rc.2 || 0.2.1-alpha.2 || 0.2.1-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.5"
+            "dsh": "0.1.1-rc.2 || 0.1.2-alpha.1 || 0.1.5-rc.2 || 0.2.0-rc.2 || 0.2.1-alpha.2 || 0.2.1-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.5 || 0.3.0-rc.5"
           }
         }
       ]

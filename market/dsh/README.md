@@ -17,10 +17,10 @@ The reader and install-target behavior were verified with DSH **0.2.1-rc.2**. Th
 For the supported POSIX Web Host setup, `pnpm`, connector capabilities, permissions, and limitations, see the [DSH connector guide](../../connectors/deepseek-harness/README.md). The equivalent manual command is:
 
 ```sh
-dsh plugin --profile web add @scotthuang/agent-knock-knock-deepseek-harness@0.1.0-rc.48
+dsh plugin --profile web add @scotthuang/agent-knock-knock-deepseek-harness@0.1.0-rc.49
 ```
 
-The index selects **rc.48**, which pins AKK core **0.16.34** and is available on npm `next`. A bare npm install selects the separate `latest` recommendation, rc.24 with core 0.16.12. Use this market entry or the exact command above for DSH **0.2.2-rc.5**.
+The index selects **rc.49**, which pins AKK core **0.16.34** and is available on npm `next`. A bare npm install selects the separate `latest` recommendation, rc.24 with core 0.16.12. Use this market entry or the exact command above for DSH **0.3.0-rc.5** with Cordis **4.2.1**. The prior eight Host versions remain listed. For 0.3.0-rc.5, use Node.js `^24.22.3` or `>=26.13.1`.
 
 During rc.36 verification in an isolated DSH 0.2.2-rc.5 profile, Discover reported rc.36 as compatible, selected it by default, and returned its exact npm install spec. The connector retains its seven previously declared Host versions. Existing installations require an explicit upgrade.
 
@@ -33,7 +33,7 @@ Install the pinned official validator in a temporary directory; this does not mo
 ```sh
 validator_dir="$(mktemp -d)"
 npm install --prefix "$validator_dir" --ignore-scripts --no-audit --no-fund \
-  @deepseek-ai/dsh-plugin-market-index@0.2.2-rc.5
+  @deepseek-ai/dsh-plugin-market-index@0.3.0-rc.5
 
 node scripts/build-dsh-market.mjs \
   --version <published-connector-version> \
