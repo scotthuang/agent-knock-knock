@@ -266,28 +266,69 @@ test("install-openclaw never claims readiness while a restart is pending", async
   }
 });
 
-test("install-openclaw skill-only can synchronize the skill without OpenClaw", async () => {
+test("skill-only installs and repairs linked references beside a custom entry without OpenClaw", async () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "akk-install-skill-"));
-  const skillDest = path.join(tempDir, "skills", "agent-knock-knock", "SKILL.md");
+  const directory = path.join(tempDir, "custom");
+  const skillDest = path.join(directory, "custom.md");
+  const env = { HOME: tempDir, PATH: tempDir };
+  const args = ["install-openclaw", "--skill-only", "--no-restart", "--skill-path", "~/custom/custom.md"];
 
   try {
-    const result = await runCli([
-      "install-openclaw",
-      "--skill-only",
-      "--no-restart",
-      "--skill-path",
-      skillDest
-    ], {
-      PATH: tempDir
-    });
-
+    fs.mkdirSync(directory);
+    fs.writeFileSync(skillDest, "legacy single-file Skill");
+    const result = await runCli(args, env);
     assert.equal(result.mode, "skill_only");
     assert.equal(result.openclaw_bin, null);
     assert.deepEqual(result.steps.map((step) => step.name), ["skill_installed"]);
     assert.equal(fs.readFileSync(skillDest, "utf8"), fs.readFileSync(skillSource, "utf8"));
+    assert.equal(fs.existsSync(path.join(directory, "SKILL.md")), false);
+    const references = path.join(directory, "references");
+    const expected = ["controls.md", "hosts.md", "interactions.md", "recovery.md", "terminal.md"];
+    assert.deepEqual(fs.readdirSync(references).sort(), expected);
+    fs.writeFileSync(path.join(references, "local.md"), "keep this");
+    fs.writeFileSync(path.join(references, "recovery.md"), "stale");
+    fs.unlinkSync(path.join(references, "hosts.md"));
+    await runCli(args, env);
+    assert.equal(fs.readFileSync(path.join(references, "local.md"), "utf8"), "keep this");
+    for (const name of expected) {
+      assert.deepEqual(fs.readFileSync(path.join(references, name)),
+        fs.readFileSync(path.join(path.dirname(skillSource), "references", name)));
+    }
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
+});
+
+test("skill-only rejects unsafe reference destinations before replacing the previous Skill", async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "akk-install-skill-"));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const directory = path.join(home, ".openclaw/skills/agent-knock-knock");
+  const skillDest = path.join(directory, "SKILL.md");
+  const references = path.join(directory, "references");
+  const target = path.join(references, "hosts.md");
+  const outside = path.join(home, "outside");
+  fs.mkdirSync(directory, { recursive: true });
+  fs.mkdirSync(outside);
+  fs.writeFileSync(skillDest, "prior");
+  const attempt = () => runInProcessCli(["install-openclaw", "--skill-only", "--no-restart"], {
+    env: { HOME: home, PATH: home }, runtimeLog: () => undefined
+  });
+  fs.symlinkSync(outside, references, "dir");
+  assert.match((await attempt()).stderr, /real Skill directory/u);
+  fs.unlinkSync(references);
+  fs.mkdirSync(references);
+  fs.symlinkSync(path.join(outside, "missing"), target);
+  assert.match((await attempt()).stderr, /regular Skill file/u);
+  fs.unlinkSync(target);
+  fs.mkdirSync(target);
+  assert.match((await attempt()).stderr, /regular Skill file/u);
+  fs.rmdirSync(target);
+  fs.writeFileSync(target, "personal notes");
+  assert.match((await attempt()).stderr, /Unmanaged Skill reference already exists/u);
+  assert.equal(fs.readFileSync(target, "utf8"), "personal notes");
+  assert.deepEqual(fs.readdirSync(outside), []);
+  assert.deepEqual(fs.readdirSync(references), ["hosts.md"]);
+  assert.equal(fs.readFileSync(skillDest, "utf8"), "prior");
 });
 
 function writeFakeOpenClaw(
@@ -410,7 +451,8 @@ function readCalls(filePath: string): string[][] {
 
 async function runCli(args: string[], env: NodeJS.ProcessEnv = {}) {
   const result = await runInProcessCli(args, {
-    env: { ...process.env, ...env }
+    env: { ...process.env, ...env },
+    runtimeLog: () => undefined
   });
 
   assert.equal(result.status, 0, result.stderr || result.stdout);

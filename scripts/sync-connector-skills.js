@@ -22,11 +22,32 @@ export const CONNECTOR_SKILL_ARTIFACTS = Object.freeze([
 
 const defaultRepoRoot = fileURLToPath(new URL("../", import.meta.url));
 
+/** Only the entry document can declare files to distribute with the Skill. */
+export function skillReferencePaths(document) {
+  const references = new Set();
+  for (const [, target] of document.matchAll(/\]\(([^)\r\n]*)\)/gu)) {
+    if (!/references[/\\]/iu.test(target) || /^https?:\/\//iu.test(target)) continue;
+    if (!/^references\/[a-z0-9]+(?:-[a-z0-9]+)*\.md$/u.test(target)) {
+      throw new Error("Invalid Skill reference: " + target);
+    }
+    references.add(target);
+  }
+  return [...references];
+}
+
+function readCanonicalFile(root, relativePath) {
+  const repositoryPath = path.posix.join(path.posix.dirname(CANONICAL_SKILL_PATH), relativePath);
+  const filePath = resolveRepositoryArtifactPath(root, repositoryPath, "canonical Skill");
+  const stat = requiredRegularFile(filePath, "canonical Skill");
+  const content = fs.readFileSync(filePath);
+  return { relativePath, content, mode: stat.mode & 0o777, sha256: sha256(content) };
+}
+
 /**
  * Synchronize generated connector Skill artifacts from the one canonical Skill.
  *
- * The artifact allowlist is fixed above. Callers may select one known connector,
- * but cannot supply source or destination paths.
+ * The roots are fixed above. Publish linked references before the entry point,
+ * including when only the contents of a reference changed.
  */
 export function synchronizeConnectorSkills({
   repoRoot = defaultRepoRoot,
@@ -35,19 +56,25 @@ export function synchronizeConnectorSkills({
   beforeRename = undefined
 } = {}) {
   const root = fs.realpathSync(path.resolve(repoRoot));
-  const canonicalPath = resolveRepositoryArtifactPath(
-    root,
-    CANONICAL_SKILL_PATH,
-    "canonical Skill"
-  );
-  const canonicalStat = requiredRegularFile(canonicalPath, "canonical Skill");
-  const canonical = fs.readFileSync(canonicalPath);
-  const canonicalSha256 = sha256(canonical);
+  const canonical = readCanonicalFile(root, "SKILL.md");
+  const references = skillReferencePaths(canonical.content.toString("utf8"))
+    .map((relativePath) => readCanonicalFile(root, relativePath));
   const selected = selectedArtifacts(connector);
-  const results = [];
+  const artifacts = [];
+  const referenceArtifacts = [];
   const mismatches = [];
 
   for (const artifact of selected) {
+    for (const reference of references) {
+      referenceArtifacts.push(synchronizeFile({
+        connector: artifact.connector,
+        path: path.posix.join(path.posix.dirname(artifact.path), reference.relativePath)
+      }, reference));
+    }
+    artifacts.push(synchronizeFile(artifact, canonical));
+  }
+
+  function synchronizeFile(artifact, source) {
     const artifactPath = resolveRepositoryArtifactPath(
       root,
       artifact.path,
@@ -58,33 +85,25 @@ export function synchronizeConnectorSkills({
       artifactPath,
       `${artifact.connector} Skill artifact`
     );
-    if (existing?.equals(canonical)) {
-      results.push(Object.freeze({
-        connector: artifact.connector,
-        path: artifact.path,
-        status: "unchanged",
-        sha256: canonicalSha256
-      }));
-      continue;
+    if (existing?.equals(source.content)) {
+      return Object.freeze({ ...artifact, status: "unchanged", sha256: source.sha256 });
     }
 
     const previousStatus = existing ? "drifted" : "missing";
     if (check) {
       mismatches.push(`${artifact.path} is ${previousStatus}`);
-      results.push(Object.freeze({
-        connector: artifact.connector,
-        path: artifact.path,
+      return Object.freeze({
+        ...artifact,
         status: previousStatus,
         sha256: existing ? sha256(existing) : undefined
-      }));
-      continue;
+      });
     }
 
     ensureSafeParentDirectory(root, artifact.path);
     writeFileAtomically(
       artifactPath,
-      canonical,
-      canonicalStat.mode & 0o777,
+      source.content,
+      source.mode,
       {
         beforeRename,
         revalidate: () => resolveRepositoryArtifactPath(
@@ -95,12 +114,11 @@ export function synchronizeConnectorSkills({
         )
       }
     );
-    results.push(Object.freeze({
-      connector: artifact.connector,
-      path: artifact.path,
+    return Object.freeze({
+      ...artifact,
       status: previousStatus === "missing" ? "created" : "updated",
-      sha256: canonicalSha256
-    }));
+      sha256: source.sha256
+    });
   }
 
   if (mismatches.length > 0) {
@@ -115,9 +133,10 @@ export function synchronizeConnectorSkills({
     mode: check ? "check" : "sync",
     canonical: Object.freeze({
       path: CANONICAL_SKILL_PATH,
-      sha256: canonicalSha256
+      sha256: canonical.sha256
     }),
-    artifacts: Object.freeze(results)
+    artifacts: Object.freeze(artifacts),
+    references: Object.freeze(referenceArtifacts)
   });
 }
 
@@ -134,13 +153,13 @@ export function resolveRepositoryArtifactPath(
   let current = root;
   for (let index = 0; index < segments.length; index += 1) {
     current = path.join(current, segments[index]);
-    if (!fs.existsSync(current)) {
+    const stat = fs.lstatSync(current, { throwIfNoEntry: false });
+    if (!stat) {
       if (!allowMissing) {
         throw new Error(`${label} does not exist: ${normalized}`);
       }
       continue;
     }
-    const stat = fs.lstatSync(current);
     if (stat.isSymbolicLink()) {
       throw new Error(`${label} cannot traverse a symbolic link: ${normalized}`);
     }
@@ -318,9 +337,11 @@ function runCli() {
     const artifactSummary = result.artifacts
       .map((artifact) => `${artifact.connector}=${artifact.status}`)
       .join(" ");
+    const changed = result.references.filter((file) => file.status !== "unchanged");
     process.stdout.write(
       `Connector Skill ${result.mode} passed: ` +
-      `sha256=${result.canonical.sha256} ${artifactSummary}\n`
+      `sha256=${result.canonical.sha256} ${artifactSummary} ` +
+      `references=${result.references.length} changed=${changed.length}\n`
     );
   } catch (error) {
     process.stderr.write(

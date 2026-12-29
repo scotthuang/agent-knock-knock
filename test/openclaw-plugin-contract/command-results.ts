@@ -1395,11 +1395,13 @@ test("bundled OpenClaw skills exist and are included in the npm artifact", () =>
   );
 
   for (const skillPath of skillPaths) {
-    assert.equal(
-      packedFiles.has(path.posix.join(skillPath, "SKILL.md")),
-      true,
-      `${skillPath}/SKILL.md must be included by npm pack`
-    );
+    const entry = path.posix.join(skillPath, "SKILL.md");
+    assert.ok(packedFiles.has(entry), `${entry} must be included by npm pack`);
+    const document = fs.readFileSync(path.join(packageRoot, entry), "utf8");
+    for (const [, relative] of document.matchAll(/\]\((references\/[^)]+)\)/gu)) {
+      const file = path.posix.join(skillPath, relative);
+      assert.ok(packedFiles.has(file), `${file} must be included by npm pack`);
+    }
   }
   for (const documentationPath of [
     "README.md",
