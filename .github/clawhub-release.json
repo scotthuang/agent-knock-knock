@@ -1,10 +1,10 @@
 {
   "name": "@scotthuang/agent-knock-knock",
-  "version": "0.16.34",
+  "version": "0.16.35",
   "repository": "scotthuang/agent-knock-knock",
-  "commit": "a3a27c76d9b042c880e36287308c39a81aa8169f",
-  "asset": "scotthuang-agent-knock-knock-0.16.34.tgz",
-  "sha256": "ae26e5dd4f597c6904110a8e65930dd2d31ffd4a6b122e60ce4b5ceb11c8108d",
-  "bytes": 4142193,
-  "changelog": "Support Claude Code 2.1.331 terminal status and session-only model selection with tclaude. Preserve stashed drafts and recognize the Max effort indicator."
+  "commit": "7581a557157e9902ca26023a8ee9aab3094cd740",
+  "asset": "scotthuang-agent-knock-knock-0.16.35.tgz",
+  "sha256": "57e80fabf523598a869637a4c1b11aa8193408cda9d271fc24a0d58bef40116a",
+  "bytes": 4131396,
+  "changelog": "Load a compact Skill for routine tasks and five guides on demand. Preserve OpenClaw completion receipts across timeouts and report unconfirmed notifications without replay."
 }
