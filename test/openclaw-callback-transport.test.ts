@@ -114,6 +114,40 @@ test("exact chat.send ACK overrides a structured transport error", () => {
   assert.equal(h.spawnCalls.length, 1);
 });
 
+test("outer timeout preserves the exact ACK and unambiguous pre-dispatch proof only", () => {
+  const input = terminalWatchGenericInput();
+  const error = Object.assign(new Error("spawnSync openclaw ETIMEDOUT"), { code: "ETIMEDOUT" });
+  const failed = { ...structuredGatewayFailure({ requestDispatched: false }), status: null, error };
+  const ack = JSON.stringify({ runId: input.envelope.idempotency_key, status: "started" });
+  const confirmed = createHarness([{ ...failed, stdout: ack }]);
+  const receipt = confirmed.transport.deliver(input);
+  assert.equal(receipt.disposition, "accepted");
+  assert.deepEqual(receipt.evidence, { status: "started", process_timeout: true });
+  assert.equal(confirmed.spawnCalls.length, 1);
+  for (const result of [failed, { ...failed, stdout: failed.stderr, stderr: "" }]) {
+    const h = createHarness([result]);
+    const outcome = h.transport.deliver(input);
+    assert.equal(outcome.disposition, "retryable_failure");
+    assert.equal(outcome.evidence?.request_dispatched, false);
+    assert.equal(outcome.evidence?.process_timeout, true);
+    assert.equal(outcome.evidence?.attempt_id, input.attempt.id);
+    assert.equal(h.spawnCalls.length, 1);
+  }
+  for (const result of [
+    { ...failed, stdout: "partial output" },
+    { ...failed, stdout: structuredGatewayFailure({ requestDispatched: true }).stderr },
+    { ...failed, stderr: "Opening handshake has timed out" },
+    { ...failed, stderr: structuredGatewayFailure({ kind: "timeout", requestDispatched: true }).stderr }
+  ]) {
+    const h = createHarness([result, { status: null, error }]);
+    const outcome = h.transport.deliver(input);
+    assert.deepEqual(h.spawnCalls.map(call => call.args[2]), ["chat.send", "agent.wait"]);
+    assert.equal(outcome.disposition, "uncertain");
+    assert.notEqual(outcome.evidence?.request_dispatched, false);
+    assert.equal(outcome.evidence?.acceptance_check, "unavailable");
+  }
+});
+
 test("managed initial handshake proof retries, but later wake failures cannot authorize reinjection", () => {
   const initial = createHarness([structuredGatewayFailure()]);
   const request = genericInput(initial);
@@ -1033,10 +1067,8 @@ test("Terminal Watch generic process failures preserve safe retry boundaries", (
     errorCode: string;
   }> = [
     {
-      name: "spawn timeout",
-      result: Object.assign(new Error("spawnSync openclaw failed"), {
-        code: "ETIMEDOUT"
-      }),
+      name: "timeout text is not a process error code",
+      result: processResult("", { status: 1, stderr: "spawnSync openclaw ETIMEDOUT" }),
       disposition: "uncertain",
       errorCode: "openclaw_callback_acceptance_uncertain"
     },
@@ -1075,6 +1107,17 @@ test("Terminal Watch generic process failures preserve safe retry boundaries", (
     assert.equal(outcome.error_code, fixture.errorCode, fixture.name);
     assert.equal(harness.spawnCalls.length, 1, fixture.name);
   }
+});
+
+test("a thrown process timeout only authorizes an exact read, not replay", () => {
+  const input = terminalWatchGenericInput();
+  const h = createHarness([Object.assign(new Error("spawnSync openclaw failed"), { code: "ETIMEDOUT" }),
+    processResult({ runId: "other-run", status: "ok", startedAt: 10, endedAt: 11 })]);
+  const outcome = h.transport.deliver(input);
+  assert.equal(outcome.disposition, "uncertain");
+  assert.equal(outcome.error_code, "openclaw_callback_acceptance_uncertain");
+  assert.equal(outcome.evidence?.acceptance_check, "no_positive_evidence");
+  assert.deepEqual(h.spawnCalls.map(call => call.args[2]), ["chat.send", "agent.wait"]);
 });
 
 test("Terminal Watch matching terminal acknowledgements settle the idempotency key", () => {

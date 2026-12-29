@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.16.35 / Pi 0.1.0-poc.43 / DeepSeek Harness 0.1.0-rc.50 — 2026-12-29
+
+- Keep List, Status and ordinary Send in a 5,256-byte Skill entry. Load terminal, interaction, recovery, control and host guides only when needed. In isolated OpenClaw 2026.12.22 reads, the tool returned 5,402 characters in one call, down from 109,441 in two calls. Actual model token savings depend on the conversation.
+- Bundle all five guides with each package. [Sync any personal OpenClaw Skill](docs/openclaw-operations.md#synchronize-an-existing-personal-skill-after-an-upgrade) from the matching build. The installer checks paths and existing files before replacing the entry.
+- Preserve exact OpenClaw callback receipts across CLI timeouts. When acceptance is unclear, check the original run once and retain the result without replay. Report unresolved Codex CLI completion notifications in host logs. See [callback recovery](docs/backend-task-recovery.md).
+- Pi `0.1.0-poc.43` and DeepSeek Harness `0.1.0-rc.50` pin core `0.16.35` on npm `next`. Existing Host requirements and default connector tags are unchanged.
+
 ## DeepSeek Harness 0.1.0-rc.49 — 2026-12-28
 
 - Support [DSH Web 0.3.0-rc.5 with Cordis 4.2.1](docs/pi-dsh-compatibility.md) and its native tool registry. Recovery checks the session store owned by the launcher. Side and rewind sessions keep distinct callback identities.

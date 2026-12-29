@@ -81,7 +81,7 @@ Callback acceptance means that the controller accepted the notification. It
 does not prove that a downstream channel, such as WeChat, delivered a user-visible
 message. Retry Callback is not a repair for a controller-to-channel failure.
 
-Backend Status and compact List report this separately from task completion:
+Backend Status and Watches report this separately from task completion:
 
 - `status: completed` is native task evidence; `delivered` and `agent_acceptance`
   refer to the original Send, not its completion notification.
@@ -114,12 +114,21 @@ Backend outboxes allow four attempts in total with 5/10/20-second backoff, using
 the original notification and idempotency key. A prolonged outage can still
 exhaust that budget; Status reports this failure instead of claiming delivery.
 
-For a new structured failure whose acceptance is uncertain, AKK makes at most
-one read-only `agent.wait` query for the exact idempotency key (`timeoutMs: 0`,
-bounded subprocess time). Only an exact queued receipt or a completed run with
-valid timing evidence confirms controller acceptance. Missing records, expired
-caches, unsupported interfaces and query timeouts leave the outcome uncertain.
-This query neither submits another task nor proves downstream channel delivery.
+For a new Watch callback, the OpenClaw CLI has a 25-second RPC timeout and
+AKK limits the whole subprocess to 30 seconds. If the subprocess times out,
+an exact `chat.send` acknowledgement still wins. AKK preserves structured
+proof of non-submission only when the output streams do not conflict.
+
+On a structured transport failure or a subprocess timeout with no definitive
+receipt, AKK runs one read-only `agent.wait` for the original idempotency key
+(`timeoutMs: 0`, two-second subprocess limit). An exact queued receipt or a
+finished run with valid timing confirms controller acceptance. Exact Watch
+Status exposes `process_timeout` when detected and shows `acceptance_check`
+as `exact_run_observed`, `no_positive_evidence` or `unavailable` when checked.
+A missing record, active run without a receipt, expired cache or failed lookup
+leaves acceptance uncertain. AKK stops automatic retry and keeps the original
+result available. This query never resubmits the task or proves delivery to a user.
+
 If an original attempt returns late after its local lease expired, only its
 matching positive acceptance or fully correlated proof of non-submission may
 settle it; this is not a scan or replay of historical uncertain notifications.

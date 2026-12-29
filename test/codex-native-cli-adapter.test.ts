@@ -11,7 +11,7 @@ import type { CliCommandDependencies } from "../src/cli-runtime-context.js";
 import { isSubmissionError, toolResult, withTurnIdentity } from "../src/semantic-tool-presentation.js";
 import { presentConversationList } from "../src/conversation-list-presentation.js";
 
-function fixture(t: { after(fn: () => void): void }) {
+function fixture(t: { after(fn: () => void): void }, callbackTimeout = false) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "akk-native-cli-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const target = { codexHome: path.join(root, ".codex"), threadId: "native-thread-one" };
@@ -40,7 +40,13 @@ function fixture(t: { after(fn: () => void): void }) {
   const deps: CliCommandDependencies = { cwd: root, env: { HOME: root }, runtimeLog() {},
     conversationRoutingTerminals: async () => [],
     createCodexNativeRuntime: options => createCodexNativeRuntime({ ...options, clientFactory: async () => client,
-      callbackDeliver: async () => { callbacks++; return { disposition: "accepted", accepted_at: new Date().toISOString(), acceptance_id: "fixture" }; } }),
+      callbackDeliver: async () => {
+        callbacks++;
+        if (callbackTimeout) return { disposition: "uncertain", observed_at: new Date().toISOString(),
+          error_code: "openclaw_callback_acceptance_uncertain", evidence: { request_phase: "unknown", process_timeout: true,
+            acceptance_check: "unavailable", error_message: "private-diagnostic" } };
+        return { disposition: "accepted", accepted_at: new Date().toISOString(), acceptance_id: "fixture" };
+      } }),
     launchCodexNativeMonitor: async () => { launches++; return 12345; }
   };
   const run = async (command: string, options: Record<string, unknown> = {}) => JSON.parse((await executeCliCommand(command,
@@ -51,6 +57,33 @@ function fixture(t: { after(fn: () => void): void }) {
       snapshot.turns[0]!.items.push({ id: "final", type: "agentMessage", phase: "final_answer", text: "NATIVE_EXACT_DONE" }); }
   };
 }
+
+test("supervision sees an already settled uncertain completion without replay or disclosure", async t => {
+  const f = fixture(t, true);
+  const sent = await f.run("send", { conversation: f.id, message: "TEST", messageId: "timeout-fixture", openclawSession: "private-owner" });
+  f.finish();
+  const status = await f.run("watch-status", { watch: sent.watch_id });
+  assert.equal(status.status, "completed");
+  assert.equal(status.final_text, "NATIVE_EXACT_DONE");
+  assert.equal(status.callback_state, "uncertain");
+  assert.equal(status.capabilities.retry_callback, false);
+  const [note] = status.callback_notifications;
+  assert.equal(note.automatic_retry_stopped, true);
+  assert.equal(note.acceptance_check, "unavailable");
+  assert.equal(note.process_timeout, true);
+  assert.equal(note.controller_acceptance, "unconfirmed");
+  assert.doesNotMatch(JSON.stringify(status), /private-diagnostic/u);
+  const sweep = await f.run("reconcile-codex-native-watches");
+  assert.equal(sweep.checked, 0);
+  assert.equal(sweep.callbacks_uncertain, 1);
+  assert.match(sweep.uncertain_fingerprint, /^[a-f0-9]{64}$/u);
+  assert.doesNotMatch(JSON.stringify(sweep), /private-|NATIVE_EXACT_DONE|codex-cli-watch:/u);
+  assert.deepEqual(await f.run("reconcile-codex-native-watches"), sweep);
+  await f.run("close", { watch: sent.watch_id, openclawSession: "private-owner" });
+  assert.equal((await f.run("reconcile-codex-native-watches")).callbacks_uncertain, 0);
+  assert.equal(f.sends, 1);
+  assert.equal(f.callbacks, 1);
+});
 
 test("native List discovery reads no task snapshots and Status retains fresh detailed reads", async t => {
   const f = fixture(t);

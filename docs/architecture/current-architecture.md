@@ -236,18 +236,18 @@ contract version, ordered tool names and derived count, canonical catalog
 SHA-256, bundled Skill SHA-256, and their completed registration names must all
 agree. Missing, unknown, or drifted handshakes fail before AKK becomes ready.
 
-The only editable Skill source is:
+Edit the Skill entry and its linked guides in this directory.
 
 ```text
 templates/openclaw-skills/agent-knock-knock/SKILL.md
+templates/openclaw-skills/agent-knock-knock/references/*.md
 ```
 
 The Pi and DeepSeek Harness package copies are generated artifacts and must not
-be edited directly. `npm run skill:sync` atomically regenerates both copies;
-`npm run skill:check` fails on a missing or byte-different artifact and reports
-the canonical SHA-256. Connector builds regenerate only their allowlisted copy,
-and build/prepack checks keep the packaged Skill byte-identical. The dashboard
-continues to report the canonical SHA-256 and every generated replica result.
+be edited directly. `npm run skill:sync` writes the linked guides before the
+entry document, replacing each file atomically. `npm run skill:check` checks
+the bytes of every linked file. Packaging verifies the archive members.
+The runtime handshake and architecture dashboard hash the entry document only.
 
 The architecture dashboard therefore reports only its directly witnessed
 OpenClaw/Host Bridge parity; connector parity is executable conformance rather

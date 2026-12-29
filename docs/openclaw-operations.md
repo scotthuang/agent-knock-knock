@@ -142,9 +142,14 @@ matching installed AKK version:
 agent-knock-knock install-openclaw --skill-only --no-restart
 ```
 
-This updates only the personal Skill; it does not reinstall the plugin, change
-plugin configuration or restart the Gateway. The standalone CLI must match the
-installed plugin. With a package-only installation, invoke the same command via
+This copies the linked `references/*.md` guides alongside `SKILL.md` before
+replacing the entry file. Keep the directory together when moving the Skill.
+List, Status and ordinary Send need only the entry file. For a recovery request,
+for example, the Host can read `references/recovery.md` relative to that file.
+
+The command updates only the personal Skill. It leaves the plugin and its
+configuration unchanged and does not restart the Gateway. The standalone CLI
+must match the installed plugin. With a package-only installation, invoke the same command via
 `node /path/to/installed/agent-knock-knock/dist/src/cli.js` instead of using a
 different global CLI version. Verify the selected package and personal Skill
 match before relying on new format guidance.
@@ -291,6 +296,14 @@ task and controller session without terminal input. Close releases Send
 management; it does not cancel Codex. Unwatch stops observation. A callback
 accepted by OpenClaw does not prove delivery by a downstream chat channel, and
 an uncertain callback is not eligible for manual replay.
+
+The OpenClaw supervisor logs a warning when it first sees unconfirmed Codex
+CLI completion callbacks or the set changes. It counts unresolved notifications
+even after their monitor exits, excluding closed and unwatched tasks. The warning
+contains no task text or session identifiers. Use `/akk watches` to locate
+`callback=uncertain`, then check Status for the exact Watch and look for the
+result in the original controller conversation. The warning stays in the host
+log. It does not send a second message or wake the controller.
 
 Terminal binding and menu recovery remain separate; see
 [terminal recovery and diagnostics](operator-guide.md#terminal-recovery-and-diagnostics).

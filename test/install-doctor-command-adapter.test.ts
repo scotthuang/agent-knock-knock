@@ -37,7 +37,7 @@ test("install adapter preserves force fallback, copy/restart order, verification
     const execution = await runCliCommandExecution(
       "install-openclaw",
       options,
-      { runtimeLog: () => undefined },
+      { env: { ...process.env, HOME: tempDir }, runtimeLog: () => undefined },
       async () => runInstallOpenClaw(options)
     );
 
@@ -70,6 +70,11 @@ test("install adapter preserves force fallback, copy/restart order, verification
       "notes"
     ]);
     assert.equal(output.ready, true);
+    const reference = "references/recovery.md";
+    assert.ok(output.verification.package_files.some((file) =>
+      file.path === path.join(root, "templates/openclaw-skills/agent-knock-knock", reference)
+        && file.exists === true
+    ));
     assert.deepEqual(output.steps.map((step) => step.name), [
       "plugin_installed",
       "plugin_configured",
@@ -119,7 +124,7 @@ test("doctor adapter writes its report before setting a failing exit code", asyn
     const execution = await runCliCommandExecution(
       "doctor",
       options,
-      { runtimeLog: () => undefined },
+      { env: { ...process.env, HOME: tempDir }, runtimeLog: () => undefined },
       async () => runDoctor(options)
     );
 
@@ -145,6 +150,7 @@ if (args[0] === "plugins" && args[1] === "install" && args[2] === "--link") {
 }
 if (args[0] === "gateway" && args[1] === "restart") {
   if (!fs.existsSync(${JSON.stringify(skillDest)})) process.exit(7);
+  if (!fs.existsSync(${JSON.stringify(path.join(path.dirname(skillDest), "references/recovery.md"))})) process.exit(8);
   process.exit(0);
 }
 if (args[0] === "--version") process.stdout.write("OpenClaw 2026.6.5\\n");

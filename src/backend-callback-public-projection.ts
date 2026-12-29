@@ -36,6 +36,7 @@ function callbackState(task: CallbackSummaryInput, active: boolean, stopped: boo
 function notificationProjection(note: BackendRecoveryNotification) {
   const evidence = note.outcome?.evidence;
   const phase = evidence?.request_phase;
+  const check = evidence?.acceptance_check;
   return {
     id: note.id, notification_id: note.id, status: note.status, attempts: note.attempts,
     controller_acceptance: acceptanceConfirmed(note) ? "confirmed" : "unconfirmed",
@@ -43,11 +44,14 @@ function notificationProjection(note: BackendRecoveryNotification) {
     ...(typeof evidence?.request_dispatched === "boolean" ? { request_dispatched: evidence.request_dispatched } : {}),
     ...(typeof phase === "string" && ["connection_handshake", "before_dispatch", "submitted", "unknown"].includes(phase)
       ? { request_phase: phase } : {}),
+    ...(evidence?.process_timeout === true ? { process_timeout: true } : {}),
+    ...(check === "exact_run_observed" || check === "no_positive_evidence" || check === "unavailable"
+      ? { acceptance_check: check } : {}),
     ...(typeof evidence?.retry_budget_exhausted === "boolean" ? { retry_budget_exhausted: evidence.retry_budget_exhausted } : {}),
     ...(Number.isSafeInteger(evidence?.max_delivery_attempts) && Number(evidence?.max_delivery_attempts) > 0
       ? { max_delivery_attempts: Number(evidence?.max_delivery_attempts) } : {}),
     ...(note.retry_at ? { next_attempt_at: note.retry_at } : {}),
-    ...(note.status === "failed" && note.outcome?.disposition === "retryable_failure"
+    ...(note.status === "uncertain" || (note.status === "failed" && note.outcome?.disposition === "retryable_failure")
       ? { automatic_retry_stopped: true } : {})
   };
 }
@@ -56,6 +60,8 @@ export function backendCallbackSummaryLines(result: Record<string, unknown>): st
   if (result.callback_delivery_scope !== "controller_acceptance_only") return [];
   return [
     `callback state: ${typeof result.callback_state === "string" ? result.callback_state : "unknown"}`,
+    ...(result.callback_state === "uncertain"
+      ? ["Automatic retry stopped for the unconfirmed notification. Check the exact Watch result and the original controller conversation."] : []),
     "Callback acceptance only confirms controller acceptance; user-channel delivery is unknown."
   ];
 }

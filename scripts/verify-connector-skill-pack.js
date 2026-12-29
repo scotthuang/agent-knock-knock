@@ -10,14 +10,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { gunzipSync } from "node:zlib";
 
 import {
-  CANONICAL_SKILL_PATH,
   CONNECTOR_SKILL_ARTIFACTS,
-  resolveRepositoryArtifactPath
+  resolveRepositoryArtifactPath,
+  synchronizeConnectorSkills
 } from "./sync-connector-skills.js";
 
 const defaultRepoRoot = fileURLToPath(new URL("../", import.meta.url));
 
-/** Pack one fixed connector and prove its Skill member is the canonical bytes. */
+/** Check every linked Skill file against the archive and both on-disk copies. */
 export function verifyConnectorSkillPack({
   repoRoot = defaultRepoRoot,
   connector
@@ -27,32 +27,23 @@ export function verifyConnectorSkillPack({
     (candidate) => candidate.connector === connector
   );
   if (!artifact) throw new Error(`unknown connector ${String(connector)}`);
-  const canonicalPath = resolveRepositoryArtifactPath(
-    root,
-    CANONICAL_SKILL_PATH,
-    "canonical Skill"
-  );
-  const artifactPath = resolveRepositoryArtifactPath(
-    root,
-    artifact.path,
-    `${artifact.connector} Skill artifact`
-  );
+  const packageRoot = `connectors/${artifact.connector}`;
   const packagePath = resolveRepositoryArtifactPath(
     root,
-    `connectors/${artifact.connector}`,
+    packageRoot,
     `${artifact.connector} package`
   );
-  const canonicalBefore = requiredFile(canonicalPath, "canonical Skill");
-  const artifactBefore = requiredFile(
-    artifactPath,
-    `${artifact.connector} Skill artifact`
-  );
-  if (!artifactBefore.equals(canonicalBefore)) {
-    throw new Error(
-      `${artifact.connector} Skill artifact does not match the canonical Skill`
-    );
+  function checkedMembers() {
+    const { artifacts, references } = synchronizeConnectorSkills({
+      repoRoot: root, connector, check: true
+    });
+    return new Map([...artifacts, ...references].map((file) => [
+      `package/${path.posix.relative(packageRoot, file.path)}`,
+      file.sha256
+    ]));
   }
 
+  const before = checkedMembers();
   const destination = fs.mkdtempSync(
     path.join(os.tmpdir(), `akk-${artifact.connector}-pack-`)
   );
@@ -85,31 +76,28 @@ export function verifyConnectorSkillPack({
     const report = parsePackReport(packed.stdout);
     const archivePath = safeArchivePath(destination, report.filename);
     const members = tarMembers(gunzipSync(requiredFile(archivePath, "npm pack archive")));
-    const expectedMember = "package/skills/agent-knock-knock/SKILL.md";
-    const skillMembers = members.filter((member) => member.path === expectedMember);
-    if (skillMembers.length !== 1) {
-      throw new Error(
-        `${artifact.connector} package must contain exactly one ${expectedMember}`
-      );
+    const after = checkedMembers();
+    for (const [name, digest] of before) {
+      const matches = members.filter((member) => member.path === name);
+      if (matches.length !== 1) {
+        throw new Error(`${connector} package must contain exactly one ${name}`);
+      }
+      if (after.get(name) !== digest || sha256(matches[0].content) !== digest) {
+        throw new Error(`${connector} packed Skill bytes do not match the canonical Skill: ${name}`);
+      }
     }
-    const canonicalAfter = requiredFile(canonicalPath, "canonical Skill");
-    const artifactAfter = requiredFile(
-      artifactPath,
-      `${artifact.connector} Skill artifact`
+    const unexpected = members.find((member) =>
+      member.path.startsWith("package/skills/agent-knock-knock/references/") &&
+      !before.has(member.path)
     );
-    if (
-      !canonicalAfter.equals(canonicalBefore) ||
-      !artifactAfter.equals(artifactBefore) ||
-      !skillMembers[0].content.equals(canonicalBefore)
-    ) {
-      throw new Error(
-        `${artifact.connector} packed Skill bytes do not match the canonical Skill`
-      );
+    if (unexpected) {
+      throw new Error(`${connector} package contains an unlinked Skill reference: ${unexpected.path}`);
     }
+    const expectedMember = "package/skills/agent-knock-knock/SKILL.md";
     return Object.freeze({
       connector: artifact.connector,
       member: expectedMember,
-      sha256: sha256(canonicalBefore)
+      sha256: before.get(expectedMember)
     });
   } finally {
     fs.rmSync(destination, { recursive: true, force: true });

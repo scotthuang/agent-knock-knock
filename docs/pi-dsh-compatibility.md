@@ -1,5 +1,11 @@
 # Pi and DeepSeek Harness connector compatibility
 
+## Compact Skill — core 0.16.35
+
+Pi `0.1.0-poc.43` and DeepSeek Harness `0.1.0-rc.50` on npm `next` pin
+core `0.16.35`. Both include the same short entry file and five on-demand
+guides. Host versions and the semantic tool catalog remain unchanged.
+
 ## DSH Web 0.3.0-rc.5 — connector rc.49
 
 [Connector `0.1.0-rc.49`](../connectors/deepseek-harness/README.md#compatibility)

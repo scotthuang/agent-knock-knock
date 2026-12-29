@@ -113,13 +113,46 @@ test("quickstarts install AKK 0.14 and distinguish backend from terminal require
   );
 });
 
+const skillDir = "templates/openclaw-skills/agent-knock-knock";
+
+test("ordinary AKK calls need only the bounded Skill entry and keep safety guidance inline", () => {
+  const entry = read(`${skillDir}/SKILL.md`);
+  assert.ok(Buffer.byteLength(entry) <= 8 * 1024, "keep the mandatory read under 8 KiB");
+  for (const tool of ["list", "status", "send"]) {
+    assert.ok(entry.includes(`agent_knock_knock_${tool}({`));
+  }
+  assert.match(entry, /pagination\.next_args[\s\S]*several targets match[\s\S]*ask/u);
+  assert.match(entry, /Approval[\s\S]*explicit choice and a matching action/u);
+  assert.match(entry, /native_queue_accepted` means queued only/u);
+  assert.match(entry, /submission is uncertain[\s\S]*Never automatically resend/u);
+  const pages = [...entry.matchAll(/\]\((references\/[a-z-]+\.md)\)/gu)].map(match => match[1]);
+  assert.deepEqual(pages.sort(), [
+    "references/controls.md", "references/hosts.md", "references/interactions.md",
+    "references/recovery.md", "references/terminal.md"
+  ]);
+  for (const page of ["SKILL.md", ...pages]) {
+    const body = read(`${skillDir}/${page}`);
+    assert.ok(Buffer.byteLength(body) <= 12 * 1024, `${page} exceeds one focused read`);
+    // The DSH file reader can truncate *individual lines* before its byte limit.
+    assert.ok(body.split("\n").every(line => line.length < 2000), `${page} has a clipped line`);
+  }
+  const recovery = read(`${skillDir}/references/recovery.md`);
+  assert.match(recovery, /recover\(\{watch_id\}\)[\s\S]*does not resend/u);
+  assert.match(recovery, /uncertain and obsolete callbacks are not replayed/u);
+});
+
 test("operator guide and bundled skill keep advanced commands in their workflows", () => {
   const readme = read("README.md");
   const operatorGuide = read("docs/operator-guide.md");
   const operatorContract = operatorGuide.replace(/\s+/gu, " ");
   const storage = read("docs/storage-and-logging.md");
   const storageContract = storage.replace(/\s+/gu, " ");
-  const skill = read("templates/openclaw-skills/agent-knock-knock/SKILL.md");
+  const skill = read(`${skillDir}/SKILL.md`);
+  const controls = read(`${skillDir}/references/controls.md`);
+  const terminal = read(`${skillDir}/references/terminal.md`);
+  const interactions = read(`${skillDir}/references/interactions.md`);
+  const hosts = read(`${skillDir}/references/hosts.md`);
+  const recovery = read(`${skillDir}/references/recovery.md`);
   const interactionDesign = read(
     "docs/architecture/interactive-terminal-response.md"
   );
@@ -167,13 +200,15 @@ test("operator guide and bundled skill keep advanced commands in their workflows
     assert.doesNotMatch(routing, new RegExp(escapeRegex(advancedCommand), "u"));
   }
 
-  for (const document of [operatorContract, skill]) {
+  for (const document of [operatorContract, skill, controls, terminal, interactions, hosts, recovery]) {
     assert.doesNotMatch(document, /defaultAgent|--default-agent/u);
     assert.doesNotMatch(document, /\/akk send\b|\/akk describe\b/u);
     assert.doesNotMatch(
       document,
       /`delegated\[\]`|`terminal_controlled\[\]`|`tasks\[\]`|akk_delegate/u
     );
+  }
+  for (const document of [operatorContract, terminal]) {
     assert.match(document, /`terminals\[\]`/u);
     assert.match(document, /`managed\.current_turn`/u);
     assert.match(document, /watches/u);
@@ -198,6 +233,10 @@ test("operator guide and bundled skill keep advanced commands in their workflows
     assert.match(
       document,
       /rollout-backed Codex row[\s\S]{0,120}advertises `terminal_follow_current`[\s\S]{0,80}not `session_exact`[\s\S]{0,200}(?:cached or direct `session_exact` attempt|cached strict Session attempt)[\s\S]{0,180}rejects before task text[\s\S]{0,100}never downgrades/u
+    );
+    assert.match(
+      document,
+      /(?:released[- ]owner|dispatch owner is already released|released predecessor Turn history|frozen predecessor history)/iu
     );
     assert.match(document, /status-card-only/u);
     assert.match(document, /manual (?:Codex )?`\/clear`/u);
@@ -225,6 +264,8 @@ test("operator guide and bundled skill keep advanced commands in their workflows
       document,
       /If (?:clear or request input may have occurred and )?(?:terminal )?delivery or (?:native )?acceptance is uncertain[\s\S]{0,100}(?:does not retry|do not retry automatically)/u
     );
+  }
+  for (const document of [operatorContract, interactions]) {
     assert.match(
       document,
       /[Tt]erminal-scoped (?:manual )?(?:Codex )?approval/u
@@ -246,20 +287,22 @@ test("operator guide and bundled skill keep advanced commands in their workflows
       /change (?:inside|within) the (?:exact )?region[\s\S]{0,240}(?:secret|command)[\s\S]{0,300}(?:zero (?:approval )?keys|sends zero keys)/iu
     );
     assert.match(document, /never (?:available to|participates? in) auto-?approv/iu);
-    assert.match(
-      document,
-      /(?:released[- ]owner|dispatch owner is already released|released predecessor Turn history|frozen predecessor history)/iu
-    );
     assert.match(document, /(?:must not|mustn.t|do not) be retried blindly/u);
+  }
+  for (const document of [operatorContract, controls]) {
     assert.match(document, /creates no (?:AKK )?Turn/u);
     assert.match(document, /previous/u);
     assert.match(document, /snapshot/ui);
     assert.match(document, /Do not(?: ask AKK to)? send `\/clear`/u);
     assert.doesNotMatch(document, /`follow_up`/u);
+  }
+  for (const document of [operatorContract, terminal]) {
     assert.match(
       document,
       /first attach[\s\S]{0,200}explicitly named by the user/ui
     );
+  }
+  for (const document of [operatorContract, interactions]) {
     assert.match(
       document,
       /(?:prefilled[^.\n]*unmanaged raw-terminal row|unmanaged raw-terminal row[^.\n]*prefilled)[^.\n]*`terminal_id`/ui
@@ -284,7 +327,7 @@ test("operator guide and bundled skill keep advanced commands in their workflows
     /terminal_user_explicit_composer_policy=per_agent[\s\S]*Codex-named field remains a compatibility alias/u
   );
   assert.match(
-    skill,
+    terminal,
     /terminal_user_explicit_composer_policy[\s\S]*Codex-named field is a v28 compatibility alias/u
   );
   assert.match(
@@ -296,7 +339,7 @@ test("operator guide and bundled skill keep advanced commands in their workflows
     /Composer visibility, stability, or exactness[\s\S]*Codex physical fallback[\s\S]*`C-u`[\s\S]*Claude Code refuses an existing stashed draft before input[\s\S]*one `C-s`[\s\S]*restored content stops task submission[\s\S]*paste window[\s\S]*Enter exactly once/u
   );
   assert.match(operatorContract, /Composer observation cannot veto Enter/u);
-  for (const document of [operatorContract, quickstart, skill]) {
+  for (const document of [operatorContract, quickstart, terminal]) {
     assert.match(document.replace(/\s+/gu, " "),
       /Claude.*empty recognized main Composer.*known native footer.*no running or unproven foreground turn/u);
     assert.match(document, /background shells alone do not block/iu);
@@ -304,7 +347,7 @@ test("operator guide and bundled skill keep advanced commands in their workflows
   for (const document of [
     operatorContract,
     quickstart.replace(/\s+/gu, " "),
-    skill.replace(/\s+/gu, " ")
+    terminal.replace(/\s+/gu, " ")
   ]) {
     assert.match(
       document,
@@ -315,7 +358,7 @@ test("operator guide and bundled skill keep advanced commands in their workflows
       /uncertain[\s\S]*stops without task text or Enter[\s\S]*does not retry the key[\s\S]*no new marker is written[\s\S]*no Composer observation or cleanup after task text or Enter/u
     );
   }
-  for (const document of [quickstart, skill]) {
+  for (const document of [quickstart, terminal]) {
     assert.match(document, /replace_current_composer_and_submit/u);
     assert.match(document, /require_empty_composer_and_submit/u);
     assert.match(
@@ -349,7 +392,7 @@ test("operator guide and bundled skill keep advanced commands in their workflows
     /Watch persistence failure never vetoes, revokes, or retries a successful Send/u
   );
   assert.match(
-    skill,
+    hosts,
     /compact projection v5 \(explicit v4 remains available\)[\s\S]*CLI keeps the complete operator\/debug action contract/u
   );
   assert.match(
@@ -357,23 +400,23 @@ test("operator guide and bundled skill keep advanced commands in their workflows
     /agent-knock-knock\/host-list-compact[\s\S]*available_actions[\s\S]*action_inputs/u
   );
   assert.match(
-    skill,
+    hosts,
     /register the complete capability-handshake-verified semantic AKK tool catalog/u
   );
   assert.match(
-    skill,
+    controls,
     /repair_model_control[\s\S]*agent_knock_knock_repair_model_control\(\{terminal_id\}\)[\s\S]*never presses Enter[\s\S]*never retry an uncertain repair/u
   );
   assert.match(
-    skill,
+    interactions,
     /same controller conversation[\s\S]*agent_knock_knock_status[\s\S]*turn_id[\s\S]*managed Turn[\s\S]*watch_id[\s\S]*response-capable exact Watch[\s\S]*interaction_state[\s\S]*agent_knock_knock_respond_interaction[\s\S]*same exact subject id[\s\S]*one call answers only the current step[\s\S]*call Status again/iu
   );
   assert.match(
-    skill,
+    interactions,
     /approve_once[\s\S]*reject[\s\S]*approve\(\{turn_id,decision\}\)[\s\S]*terminal-scoped[\s\S]*approve-once-only/u
   );
   assert.match(
-    skill,
+    interactions,
     /agent_knock_knock_cancel[\s\S]*explicitly intends to interrupt the whole Turn[\s\S]*never as a disguised No choice/u
   );
   assert.match(
@@ -398,11 +441,11 @@ test("operator guide and bundled skill keep advanced commands in their workflows
     /If `previous` is present, use only its exact prefilled (?:semantic-ID )?action for a natural-language “刚才那个” request/u
   );
   assert.match(
-    skill,
+    controls,
     /A top-level `previous` block, when present, is the only authority for a “previous\/刚才那个” request/u
   );
   assert.match(
-    skill,
+    controls,
     /For “previous” \/ “刚才那个”[^\n]*`previous\.available_actions\.resume_thread`[^\n]*use that exact (?:semantic-ID )?action(?: and|;) never substitute the newest row/u
   );
   assert.match(

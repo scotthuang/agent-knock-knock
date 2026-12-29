@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
@@ -59,10 +60,10 @@ export function runInstallOpenClaw(options: InstallDoctorCommandOptions): void {
   const openclawBin = needsOpenClaw
     ? options.openclawBin ?? resolveExecutable("openclaw")
     : options.openclawBin;
-  const skillSource = path.join(root, "templates", "openclaw-skills", "agent-knock-knock", "SKILL.md");
   const skillDest = expandHome(
     options.skillPath ?? "~/.openclaw/skills/agent-knock-knock/SKILL.md"
   );
+  const skill = prepareSkillInstall(root, skillDest);
   const steps: UnknownRecord[] = [];
 
   if (!skillOnly) {
@@ -89,8 +90,7 @@ export function runInstallOpenClaw(options: InstallDoctorCommandOptions): void {
     });
   }
 
-  fs.mkdirSync(path.dirname(skillDest), { recursive: true });
-  fs.copyFileSync(skillSource, skillDest);
+  for (const file of skill) installSkillFile(file);
   steps.push({ name: "skill_installed", path: skillDest });
   if (options.noRestart !== true) {
     runCheckedCommand(
@@ -119,6 +119,81 @@ export function runInstallOpenClaw(options: InstallDoctorCommandOptions): void {
     next_actions: installNextActions({ pendingRestart, verification })
   };
   writeCliJson(result);
+}
+
+function skillFileStat(filePath: string) {
+  const parent = path.dirname(path.resolve(filePath));
+  let directory = path.parse(parent).root;
+  for (const part of parent.slice(directory.length).split(path.sep)) {
+    directory = path.join(directory, part);
+    // macOS exposes its system temporary directories via these root aliases.
+    if (process.platform === "darwin" && ["/tmp", "/var"].includes(directory)) continue;
+    const stat = fs.lstatSync(directory, { throwIfNoEntry: false });
+    if (!stat) return undefined;
+    if (!stat.isDirectory()) throw new Error(`Expected a real Skill directory: ${directory}`);
+  }
+  const stat = fs.lstatSync(filePath, { throwIfNoEntry: false });
+  if (stat && !stat.isFile()) throw new Error(`Expected a regular Skill file: ${filePath}`);
+  return stat;
+}
+
+/** Read the same single-level Markdown links as scripts/sync-connector-skills.js. */
+function packagedSkill(root: string) {
+  const directory = path.join(root, "templates", "openclaw-skills", "agent-knock-knock");
+  function read(name: string) {
+    const filePath = path.join(directory, name);
+    try {
+      if (!skillFileStat(filePath)?.size) throw new Error(`Missing or empty Skill file: ${filePath}`);
+      return { path: filePath, name, content: fs.readFileSync(filePath) };
+    } catch (error) {
+      return { path: filePath, name, error: String(error) };
+    }
+  }
+
+  const main = read("SKILL.md");
+  if (!main.content) return [main];
+  const references = new Set<string>();
+  for (const [, target] of main.content.toString("utf8").matchAll(/\]\(([^)\r\n]*)\)/gu)) {
+    if (!/references[/\\]/iu.test(target) || /^https?:\/\//iu.test(target)) continue;
+    if (!/^references\/[a-z0-9]+(?:-[a-z0-9]+)*\.md$/u.test(target)) {
+      return [{ ...main, content: undefined, error: `Invalid Skill reference: ${target}` }];
+    }
+    references.add(target);
+  }
+  return [...Array.from(references, read), main];
+}
+
+// Validate every source and destination before touching the plugin or prior Skill.
+function prepareSkillInstall(root: string, skillPath: string) {
+  const entry = path.resolve(skillPath);
+  const previous = skillFileStat(entry) ? fs.readFileSync(entry, "utf8") : "";
+  const upgrading = previous.startsWith("---\nname: agent-knock-knock\n");
+  return packagedSkill(root).map(({ name, content, error }) => {
+    if (!content) throw new Error(error);
+    const target = name === "SKILL.md" ? entry : path.join(path.dirname(entry), name);
+    if (target !== entry && skillFileStat(target) &&
+        !(upgrading && previous.includes(`](${name})`)) && !fs.readFileSync(target).equals(content)) {
+      throw new Error(`Unmanaged Skill reference already exists: ${target}. Choose a dedicated Skill directory.`);
+    }
+    return { target, content };
+  });
+}
+
+// Publish complete files, with the entry document last so its links already resolve.
+function installSkillFile({ target, content }: { target: string; content: Buffer }): void {
+  const prior = skillFileStat(target);
+  if (prior?.size === content.length && fs.readFileSync(target).equals(content)) return;
+  const directory = path.dirname(target);
+  fs.mkdirSync(directory, { recursive: true });
+  const temporary = path.join(directory, `.akk-${randomUUID()}.tmp`);
+  try {
+    fs.writeFileSync(temporary, content, { flag: "wx", mode: prior ? prior.mode & 0o777 : 0o644 });
+    skillFileStat(target);
+    fs.renameSync(temporary, target);
+    if (!fs.readFileSync(target).equals(content)) throw new Error(`Skill verification failed: ${target}`);
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
 }
 
 export function runDoctor(options: InstallDoctorCommandOptions): void {
@@ -168,12 +243,13 @@ function buildDoctorReport(options: InstallDoctorCommandOptions) {
     "dist/src/cli.js",
     "dist/src/cli-core.js",
     "dist/src/openclaw-plugin.js",
-    "templates/openclaw-skills/agent-knock-knock/SKILL.md",
     "openclaw.plugin.json"
   ].map((relativePath) => {
     const filePath = path.join(root, relativePath);
     return { path: filePath, exists: fs.existsSync(filePath) };
-  });
+  }).concat(packagedSkill(root).map(({ path, content, error }) => ({
+    path, exists: !!content, error
+  })));
   const capabilities = evaluateDoctorCapabilities(checks);
   const filesOk = packageFiles.every((check) => check.exists);
   const openclaw = runOpenClawChainDiagnostics({

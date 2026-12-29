@@ -11,6 +11,7 @@ const {
   CANONICAL_SKILL_PATH,
   CONNECTOR_SKILL_ARTIFACTS,
   resolveRepositoryArtifactPath,
+  skillReferencePaths,
   synchronizeConnectorSkills
 } = await import(
   pathToFileURL(
@@ -68,6 +69,75 @@ test("connector Skill sync creates exact artifacts and is idempotent", (t) => {
       false
     );
   }
+});
+
+test("Skill sync checks linked references even when the entry document is unchanged", (t) => {
+  const { root } = createFixture(t);
+  const entry = path.join(root, CANONICAL_SKILL_PATH);
+  const relative = "references/task-recovery.md";
+  const source = path.join(path.dirname(entry), relative);
+  fs.appendFileSync(entry, `[Recover](${relative}) and [resume](${relative})\n`);
+  fs.mkdirSync(path.dirname(source));
+  fs.writeFileSync(path.join(path.dirname(source), "draft.md"), "unlinked");
+  const sync = (check = false, connector?: string) =>
+    synchronizeConnectorSkills({ repoRoot: root, check, connector });
+
+  assert.throws(() => sync(), /canonical Skill does not exist: .*task-recovery\.md/u);
+  assert.equal(fs.existsSync(path.join(root, "connectors")), false);
+  fs.writeFileSync(source, "First version\n", { mode: 0o600 });
+  const initial = sync();
+  assert.equal(initial.canonical.sha256, createHash("sha256").update(fs.readFileSync(entry)).digest("hex"));
+  assert.equal(initial.references.length, 2);
+  const before = artifactStats(root);
+  const copies = CONNECTOR_SKILL_ARTIFACTS.map((artifact) =>
+    path.join(root, path.dirname(artifact.path), relative));
+  for (const copy of copies) {
+    assert.deepEqual(fs.readdirSync(path.dirname(copy)), ["task-recovery.md"]);
+    assert.deepEqual(fs.readFileSync(copy), fs.readFileSync(source));
+    assert.equal(fs.statSync(copy).mode & 0o777, 0o600 & ~process.umask());
+  }
+
+  const [deepseek, pi] = copies;
+  fs.rmSync(deepseek);
+  fs.writeFileSync(pi, "drift\n");
+  assert.throws(() => sync(true), /task-recovery\.md is missing[\s\S]*task-recovery\.md is drifted/u);
+  assert.equal(fs.readFileSync(pi, "utf8"), "drift\n");
+  sync(false, "pi");
+  assert.equal(fs.existsSync(deepseek), false);
+  assert.deepEqual(fs.readFileSync(pi), fs.readFileSync(source));
+  fs.writeFileSync(source, "Updated instructions\n");
+  assert.throws(() => sync(true, "pi"), /task-recovery\.md is drifted/u);
+  sync();
+  assert.doesNotThrow(() => sync(true));
+  for (const copy of copies) assert.deepEqual(fs.readFileSync(copy), fs.readFileSync(source));
+  assert.deepEqual(artifactStats(root), before);
+});
+
+test("Skill references reject unsafe paths and symbolic links in either tree", (t) => {
+  for (const target of [
+    "references/../outside.md", "/references/absolute.md", "references/sub/file.md",
+    "references/invalid_name.md", "references/bad.txt", "references\\outside.md"
+  ]) {
+    assert.throws(() => skillReferencePaths(`[Read](${target})`), /Invalid Skill reference/u);
+  }
+
+  const { root } = createFixture(t);
+  const entry = path.join(root, CANONICAL_SKILL_PATH);
+  const source = path.join(path.dirname(entry), "references", "help.md");
+  const sync = () => synchronizeConnectorSkills({ repoRoot: root, connector: "pi" });
+  fs.appendFileSync(entry, "[Help](references/help.md)\n");
+  fs.mkdirSync(path.dirname(source));
+  fs.symlinkSync(entry, source);
+  assert.throws(sync, /canonical Skill cannot traverse a symbolic link/u);
+  fs.unlinkSync(source);
+  fs.writeFileSync(source, "Help\n");
+  const copy = path.join(root, "connectors/pi/skills/agent-knock-knock/references/help.md");
+  fs.mkdirSync(path.dirname(copy), { recursive: true });
+  const outside = path.join(root, "outside.md");
+  fs.symlinkSync(outside, copy);
+  assert.throws(sync, /Skill artifact cannot traverse a symbolic link/u);
+  assert.equal(fs.existsSync(outside), false);
+  assert.ok(fs.lstatSync(copy).isSymbolicLink());
 });
 
 test("Skill publication applies the caller mask without changing existing source permissions", (t) => {

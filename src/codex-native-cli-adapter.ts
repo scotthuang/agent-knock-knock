@@ -1,5 +1,6 @@
 import { monitorMinutesToMs, resolveMonitorHardTimeoutMinutes } from "./monitor-deadline-policy.js";
 import { assertBackendRecoveryCliTarget } from "./backend-recovery-semantic.js";
+import { backendObservationStopped } from "./backend-task-recovery.js";
 import { backendPublicProgress, backendPublicProgressReadError } from "./backend-public-progress.js";
 import os from "node:os";
 import path from "node:path";
@@ -261,12 +262,21 @@ async function watchCommand(runtime: Runtime, command: string, options: Options)
 }
 
 async function reconcileWatches(runtime: Runtime) {
-      const before = new Map(runtime.tasks.list().map(task => [task.id, task]));
-      const result = await runtime.tasks.reconcileAll();
-      output({ checked: result.tasks.length + result.errors.length, errors: result.errors.length, diagnostics: result.errors,
-        changed: result.tasks.filter(task => task.status !== before.get(task.id)?.status).length,
-        callbacks_delivered: result.tasks.reduce((total, task) => total + task.notifications.filter(note => note.status === "accepted" &&
-          !before.get(task.id)?.notifications.some(old => old.id === note.id && old.status === "accepted")).length, 0) });
+  const before = new Map(runtime.tasks.list().map(task => [task.id, task]));
+  const result = await runtime.tasks.reconcileAll();
+  const changed = result.tasks.filter(task => task.status !== before.get(task.id)?.status).length;
+  const delivered = result.tasks.reduce((total, task) => total + task.notifications.filter(note => note.status === "accepted" &&
+    !before.get(task.id)?.notifications.some(old => old.id === note.id && old.status === "accepted")).length, 0);
+  // A detached monitor can finish between sweeps. Its settled Watch no longer
+  // needs reconciliation, but the operator still needs to know about a lost ACK.
+  for (const task of result.tasks) before.set(task.id, task);
+  const unresolved = [...before.values()].flatMap(task =>
+    backendObservationStopped(task) || task.callback_route?.transport !== "openclaw_gateway_v1" ? [] :
+      task.notifications.filter(note => note.status === "uncertain" && note.envelope.event.type === "codex_native_watch.settled")
+        .map(note => note.id));
+  output({ checked: result.tasks.length + result.errors.length, errors: result.errors.length, diagnostics: result.errors,
+    changed, callbacks_delivered: delivered, callbacks_uncertain: unresolved.length,
+    ...(unresolved.length ? { uncertain_fingerprint: nativeDigest(unresolved.sort()) } : {}) });
 }
 
 async function dispatchTarget(runtime: Runtime, command: string, options: Options) {
