@@ -15,6 +15,24 @@ export interface NativeOutboxDependencies {
   retryDelayMs?: number;
   maxDeliveryAttempts?: number;
 }
+
+// A supervisor can expire the 30s lease during a final read-only lookup.
+// Keep diagnostics for that exact attempt, never reopen delivery or change
+// the lease-expired marker needed to recognize a late definitive receipt.
+function retainLateCheck(note: CodexNativeNotification, attemptId: string, outcome: CallbackAttemptOutcome) {
+  const evidence = outcome.evidence;
+  if (note.status !== "uncertain" || note.outcome?.disposition !== "uncertain" ||
+      note.outcome.error_code !== "codex_native_callback_lease_expired" ||
+      outcome.disposition !== "uncertain" || evidence?.attempt_id !== attemptId ||
+      evidence.delivery_id !== note.envelope.delivery_id || evidence.idempotency_key !== note.envelope.idempotency_key) return;
+  if (evidence.acceptance_check !== "no_positive_evidence" && evidence.acceptance_check !== "unavailable") return;
+  note.outcome.evidence = {
+    acceptance_check: evidence.acceptance_check,
+    ...(evidence.process_timeout === true ? { process_timeout: true } : {}),
+    ...(evidence.request_dispatched === true ? { request_dispatched: true, request_phase: "submitted" } : { request_phase: "unknown" })
+  };
+}
+
 /** Lease and durable checkpoint semantics are shared with the other AKK transports. */
 export function createNativeNotificationOutbox(deps: NativeOutboxDependencies) {
   const now = deps.now ?? (() => new Date());
@@ -41,7 +59,7 @@ export function createNativeNotificationOutbox(deps: NativeOutboxDependencies) {
       const definitiveLateOutcome = canSettleExpiredNotificationAttempt({ status: n.status, previousOutcome: n.outcome,
         leaseExpiredCode: "codex_native_callback_lease_expired", outcome, attemptId,
         deliveryId: n.envelope.delivery_id, idempotencyKey: n.envelope.idempotency_key });
-      if (n.status !== "leased" && !definitiveLateOutcome) return;
+      if (n.status !== "leased" && !definitiveLateOutcome) return retainLateCheck(n, attemptId, outcome);
       if (outcome.disposition === "retryable_failure" && stale(task, n)) {
         n.status = "failed"; n.outcome = { disposition: "permanent_failure", error_code: "codex_native_callback_stale" }; delete n.retry_at; return;
       }

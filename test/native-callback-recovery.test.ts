@@ -49,6 +49,72 @@ function connectFailure(): CallbackSpawnResult {
     message: "Gateway not reachable at ws://127.0.0.1:18789 (ETIMEDOUT).", reason: "Opening handshake has timed out"
   } }) };
 }
+function processTimeout(extra: Partial<CallbackSpawnResult> = {}): CallbackSpawnResult {
+  // spawnSync returns an error alongside any output collected before SIGKILL.
+  return { status: null, error: Object.assign(new Error("spawnSync /private/openclaw ETIMEDOUT"),
+    { code: "ETIMEDOUT" }), ...extra };
+}
+
+test("native Watch process timeout checks only the original run, even across lease expiry", async t => {
+  const h = setup(t);
+  const calls: string[] = [];
+  let competingSweep: Promise<void> | undefined;
+  const transport = createOpenClawCallbackTransport({ now: h.now, environment: () => ({}), redactConversation: value => value,
+    recordCallbackProcessDelivery: () => {}, spawnSync: (_command, args, options) => {
+      calls.push(args[2]);
+      if (args[2] === "chat.send") {
+        h.advance(options.timeout + 20);
+        return processTimeout();
+      }
+      const params = JSON.parse(args[args.indexOf("--params") + 1]);
+      assert.deepEqual(params, { runId: envelope.idempotency_key, timeoutMs: 0 });
+      competingSweep = h.fresh().deliverPending(id);
+      return { status: 0, stdout: JSON.stringify({ runId: params.runId, status: "pending", timeoutPhase: "queue",
+        providerStarted: false, privateText: "not part of the receipt" }) };
+    } });
+  h.deps.deliver = request => transport.deliver(request);
+  await h.fresh().deliverPending(id);
+  await competingSweep;
+  await h.fresh().deliverPending(id);
+  assert.deepEqual(calls, ["chat.send", "agent.wait"]);
+  assert.equal(h.note().status, "accepted");
+  assert.equal(h.note().attempts, 1);
+  assert.equal(h.note().outcome?.evidence?.acceptance_check, "exact_run_observed");
+  assert.doesNotMatch(JSON.stringify(h.note()), /private|not part of the receipt/u);
+});
+
+for (const expire of [false, true]) test(`process timeout without receipt stays fenced (concurrent lease expiry: ${expire})`, async t => {
+  const h = setup(t);
+  const calls: string[] = [];
+  let competingSweep: Promise<void> | undefined;
+  const transport = createOpenClawCallbackTransport({ now: h.now, environment: () => ({}), redactConversation: value => value,
+    recordCallbackProcessDelivery: () => {}, spawnSync: (_command, args, options) => {
+      calls.push(args[2]);
+      if (args[2] === "chat.send") {
+        h.advance(options.timeout + 20);
+        return processTimeout({ stderr: "private diagnostic" });
+      }
+      if (expire) competingSweep = h.fresh().deliverPending(id);
+      return { status: 0, stdout: JSON.stringify({ runId: envelope.idempotency_key, status: "timeout" }) };
+    } });
+  h.deps.deliver = request => transport.deliver(request);
+  await h.fresh().deliverPending(id);
+  await competingSweep;
+  h.advance(60_000);
+  await Promise.all([h.fresh().deliverPending(id), h.fresh().deliverPending(id)]);
+  assert.deepEqual(calls, ["chat.send", "agent.wait"]);
+  assert.equal(h.note().status, "uncertain");
+  assert.equal(h.note().attempts, 1);
+  assert.equal(h.note().retry_at, undefined);
+  assert.equal(h.note().outcome?.evidence?.request_phase, "unknown");
+  assert.equal(h.note().outcome?.evidence?.request_dispatched, undefined);
+  assert.equal(h.note().outcome?.evidence?.acceptance_check, "no_positive_evidence");
+  assert.equal(h.note().outcome?.evidence?.process_timeout, true);
+  const outcome = h.note().outcome;
+  assert.equal(outcome?.disposition === "uncertain" && outcome.error_code,
+    expire ? "codex_native_callback_lease_expired" : "openclaw_callback_acceptance_uncertain");
+  assert.doesNotMatch(JSON.stringify(h.note()), /private/u);
+});
 function accepted(now: () => Date): CallbackAttemptOutcome {
   return { disposition: "accepted", accepted_at: now().toISOString(), acceptance_id: envelope.idempotency_key };
 }

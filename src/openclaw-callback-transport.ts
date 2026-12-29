@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { callbackAcceptanceObservation, gatewayDispatchEvidence, type GatewayDispatchEvidence } from "./openclaw-callback-evidence.js";
+import { callbackAcceptanceObservation, gatewayDispatchEvidence, processTimeoutEvidence, type GatewayDispatchEvidence } from "./openclaw-callback-evidence.js";
 import type {
   CallbackDeliveryOptions,
   CallbackDeliveryOutcome,
@@ -44,6 +44,7 @@ export interface CallbackProcessDelivery {
   status: number;
   stdout: string;
   stderr: string;
+  timeoutEvidence?: ReturnType<typeof processTimeoutEvidence>;
 }
 
 export interface CallbackSpawnResult {
@@ -479,8 +480,9 @@ function deliverGenericTerminalWatchCallback(input: {
     });
   } catch (error) {
     // deliverChatSend is one opaque invocation boundary. Once entered, an
-    // unexpected throw cannot prove that chat.send did not reach the Gateway.
-    return unprovenInvocationFailure(error, input.now());
+    // exception cannot prove that chat.send did not reach the Gateway.
+    if (!(error instanceof Error) || !isProcessTimeout(error)) return unprovenInvocationFailure(error, input.now());
+    delivery = normalizeCallbackProcessDelivery({ status: null, error });
   }
 
   let acknowledgement: CallbackWakeAcknowledgement;
@@ -496,12 +498,12 @@ function deliverGenericTerminalWatchCallback(input: {
       const detail = cleanProcessText(delivery.stderr) ??
         cleanProcessText(delivery.stdout) ??
         `chat.send failed with status ${delivery.status}`;
-      const dispatch = gatewayDispatchEvidence(detail);
+      const dispatch = delivery.timeoutEvidence ?? gatewayDispatchEvidence(detail);
       if (dispatch) {
         const evidence: Record<string, unknown> = { ...dispatch, method: "chat.send",
           delivery_id: request.envelope.delivery_id, idempotency_key: request.envelope.idempotency_key,
           attempt_id: request.attempt.id };
-        if (dispatch.request_dispatched === false) return {
+        if ("request_dispatched" in dispatch && dispatch.request_dispatched === false) return {
           disposition: "retryable_failure", error_code: "openclaw_callback_not_dispatched", evidence
         };
         // One bounded read only check for this new attempt; never replay a send
@@ -548,7 +550,7 @@ function deliverGenericTerminalWatchCallback(input: {
     disposition: "accepted",
     accepted_at: input.now().toISOString(),
     acceptance_id: acknowledgement.runId,
-    evidence: { status: acknowledgement.status }
+    evidence: { status: acknowledgement.status, ...(delivery.timeoutEvidence ? { process_timeout: true } : {}) }
   };
   try {
     request.reportCheckpoint?.(outcome);
@@ -798,6 +800,10 @@ function parseAgentWaitResult(
   return payload;
 }
 
+function isProcessTimeout(error: Error): boolean {
+  return (error as NodeJS.ErrnoException).code === "ETIMEDOUT";
+}
+
 function normalizeCallbackProcessDelivery(
   result: CallbackSpawnResult
 ): CallbackProcessDelivery {
@@ -805,7 +811,8 @@ function normalizeCallbackProcessDelivery(
     return {
       status: 1,
       stdout: result.stdout ?? "",
-      stderr: result.error.message
+      stderr: result.error.message,
+      ...(isProcessTimeout(result.error) ? { timeoutEvidence: processTimeoutEvidence(result.stdout ?? "", result.stderr ?? "") } : {})
     };
   }
 

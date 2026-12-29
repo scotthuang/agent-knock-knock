@@ -143,6 +143,28 @@ test("OpenClaw adapts Host lifecycle phases without changing its contract", asyn
   }
 });
 
+test("supervision warns once for the same unresolved Codex completion set without logging identities", async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "akk-supervisor-callback-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const fakeCli = path.join(dir, "supervisor.cjs");
+  const calls = path.join(dir, "calls.ndjson");
+  const warnings: string[] = [];
+  const api = { pluginConfig: {}, logger: { warn: (message: string) => warnings.push(message) } };
+  fs.writeFileSync(fakeCli, [
+    'const args = process.argv.slice(2);',
+    `require("node:fs").appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + "\\n");`,
+    'process.stdout.write(JSON.stringify(args[0] === "reconcile-codex-native-watches" ?',
+    '  { callbacks_uncertain: 1, uncertain_fingerprint: "private-fingerprint" } : {}));'
+  ].join("\n"));
+  bindOpenClawRelayPath(api, fakeCli);
+  const service = createMonitorReconciliationService(api, 50);
+  service.start();
+  try { await waitForCalls(calls, 11); } finally { await service.stop(); }
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /1 Codex CLI completion.*unconfirmed.*watches.*No automatic replay/u);
+  assert.doesNotMatch(warnings[0], /private-fingerprint/u);
+});
+
 test("Desktop recovery has an independent error boundary and reports failures", async (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "akk-desktop-lifecycle-"));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));

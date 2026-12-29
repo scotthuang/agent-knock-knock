@@ -46,6 +46,17 @@ export function gatewayDispatchEvidence(text: string): GatewayDispatchEvidence |
   return unknown;
 }
 
+/** A child can emit the CLI error envelope before timing out during shutdown.
+ * Preserve only validated fields. Two different streams cannot prove no send. */
+export function processTimeoutEvidence(stdout: string, stderr: string) {
+  const out = stdout.trim(), err = stderr.trim();
+  const dispatch = out && err && out !== err ? undefined : gatewayDispatchEvidence(err || out);
+  return {
+    process_timeout: true,
+    ...(dispatch ?? { request_phase: "unknown" as const, evidence_source: "process_timeout" as const })
+  };
+}
+
 /** Only positive evidence for the exact run can settle an uncertain send.
  * A timeout may mean no record OR an active run. Neither proves acceptance.
  * No response bodies, terminal replies, or channel receipts are retained.

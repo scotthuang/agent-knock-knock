@@ -32,6 +32,7 @@ export function createHostMonitorReconciliationService(
   configuredIntervalMs: number
 ) {
   let nextHistoryMaintenanceAt = 0;
+  let lastUncertainFingerprint: string | undefined;
   const reconciliationArgs = (reason: string): string[] => {
     const config = isRecord(api.pluginConfig) ? api.pluginConfig : {};
     const args = ["reconcile-monitors", "--reason", reason];
@@ -166,6 +167,15 @@ export function createHostMonitorReconciliationService(
         async run({ reason }) {
           const result = await runCliAsync(api, nativeWatchReconciliationArgs("reconcile-codex-native-watches"));
           reportWatches(result, watchReason(reason), "Codex CLI Watch");
+          const count = result.callbacks_uncertain;
+          const fingerprint = result.uncertain_fingerprint;
+          if (count === 0) lastUncertainFingerprint = undefined;
+          if (typeof count === "number" && Number.isSafeInteger(count) && count > 0 &&
+              typeof fingerprint === "string" && fingerprint !== lastUncertainFingerprint) {
+            api.logger.warn?.(`agent-knock-knock: ${count} Codex CLI completion callback(s) unconfirmed. ` +
+              "Check /akk watches and the exact Watch status. No automatic replay.");
+            lastUncertainFingerprint = fingerprint;
+          }
         }
       },
       {
